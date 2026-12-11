@@ -1,0 +1,24 @@
+# contact_url comes from SEARXNG_CONTACT_URL in .env; some engines require it.
+
+use_default_settings:
+  engines:
+    # General web engines only, so company queries get clean English hits.
+    keep_only:
+      - duckduckgo
+      - google
+      - wikipedia
+
+engines:
+  # Google ships disabled; re-enable it for the kept set above.
+  - name: google
+    disabled: false
+
+server:
+  # The app calls /search directly, so the bot limiter is not wanted here.
+  limiter: false
+
+search:
+  default_lang: "en"
+  formats:
+    - html
+    - json

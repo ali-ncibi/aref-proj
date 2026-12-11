@@ -1,0 +1,142 @@
+name: aref
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+    target: api
+  env_file:
+    - path: .env
+      required: false
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aref}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aref}
+      POSTGRES_DB: ${POSTGRES_DB:-aref}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aref} -d ${POSTGRES_DB:-aref}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Not published: only the api, worker and migrate reach it.
+
+  redis:
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  s3:
+    image: chrislusf/seaweedfs:4.57
+    restart: unless-stopped
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333"]
+    volumes:
+      - s3data:/data
+
+  searxng:
+    image: searxng/searxng:2026.12.6-410179429
+    restart: unless-stopped
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET is required in .env}
+      SEARXNG_CONTACT_URL: ${SEARXNG_CONTACT_URL:?SEARXNG_CONTACT_URL is required in .env}
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+
+  api:
+    <<: *backend
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://s3:8333
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+    stop_grace_period: 30s
+
+  worker:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: worker
+    command: ["arq", "app.workers.main.WorkerSettings"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://s3:8333
+    stop_grace_period: 60s
+
+  ui:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      - api
+      - ui
+
+volumes:
+  pgdata:
+  redisdata:
+  s3data:
+  caddydata:
+  caddyconfig:

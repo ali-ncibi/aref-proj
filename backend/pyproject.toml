@@ -1,0 +1,85 @@
+[project]
+name = "aref-backend"
+version = "0.1.0"
+description = "On-prem agent platform: API, agent runtime and worker"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.166,<1",
+    "uvicorn[standard]>=0.38",
+    "python-multipart>=0.0.20",
+    "sqlalchemy[asyncio]>=2.1,<2.2",
+    "asyncpg>=0.31",
+    "alembic>=1.18",
+    "pgvector>=0.4",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16",
+    "email-validator>=2.3",
+    "pwdlib[argon2]>=0.4",
+    "pyjwt>=2.10",
+    "cryptography>=45",
+    "httpx>=0.28",
+    "redis>=5.2,<6",
+    "arq>=0.28",
+    "boto3>=1.40",
+    "langgraph>=1.3,<2",
+    "langchain-core>=1.9,<2",
+    "langchain-openai>=1.8,<2",
+    "langchain-text-splitters>=1.1",
+    "langgraph-checkpoint-postgres>=3.2,<4",
+    "psycopg[binary,pool]>=3.2",
+    "langchain-mcp-adapters>=0.3",
+    "pypdf>=6.4",
+    "python-docx>=1.2",
+]
+
+[project.optional-dependencies]
+# Only the worker image installs this: it carries torch and the Docling models.
+worker = [
+    "docling-slim[format-pdf,feat-ocr-rapidocr-onnx,models-local,convert-core,cli]==2.151.1",
+    # Listed here so the CPU index below applies to them as direct dependencies.
+    # They must come from the same build, or torchvision fails to import.
+    "torch",
+    "torchvision",
+]
+dev = [
+    "pytest>=9",
+    "pytest-asyncio>=1.3",
+    "ruff>=0.14",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-asyncio>=1.3",
+    "ruff>=0.14",
+]
+
+[tool.uv]
+package = false
+
+# CPU-only torch: the worker runs Docling without a GPU, and the default
+# wheel for Linux pulls about 3 GB of CUDA libraries it cannot use.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Alembic writes long single-line column definitions.
+"migrations/versions/*" = ["E501"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]

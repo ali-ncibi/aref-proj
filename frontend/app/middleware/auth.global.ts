@@ -1,0 +1,25 @@
+export default defineNuxtRouteMiddleware(async (to) => {
+  // A static host can add a trailing slash (e.g. /login/), so trim it here.
+  const path = to.path.replace(/\/+$/, '') || '/'
+  if (path === '/login' || path.startsWith('/auth/')) return
+
+  const { ensureLoaded, user } = useSession()
+
+  // Do not call /me when the browser has no session hint: a signed-out
+  // visitor would get a 401 in the console and an error during app init.
+  if (!hasSessionHint()) {
+    return navigateTo({
+      path: '/login',
+      query: to.fullPath !== '/' ? { next: to.fullPath } : {},
+    })
+  }
+
+  await ensureLoaded()
+  if (!user.value) {
+    clearSessionHint()
+    return navigateTo({
+      path: '/login',
+      query: to.fullPath !== '/' ? { next: to.fullPath } : {},
+    })
+  }
+})

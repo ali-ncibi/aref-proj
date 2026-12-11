@@ -1,0 +1,30 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Hide every scrollbar but keep scrolling, so content width never changes.
+   This covers the page and inner scrollers such as the dashboard panels. */
+* {
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+
+/* The [n] marker in an answer links to the matching source entry below it. */
+.citation-ref {
+  margin: 0 0.1em;
+  padding: 0 0.2em;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font-size: 0.75em;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.citation-ref:hover {
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}

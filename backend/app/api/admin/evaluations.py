@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import func, select
+
+from app.core.config import settings
+from app.core.rbac import AdminUser, DbSession
+from app.db.models import Agent, EvalQuestion, EvalResult, EvalRun
+from app.schemas import (
+    EvalFeedbackUpdate,
+    EvalQuestionCreate,
+    EvalQuestionOut,
+    EvalQuestionUpdate,
+    EvalResultOut,
+    EvalResultPage,
+    EvalRunCreate,
+    EvalRunOut,
+    EvalRunPage,
+    EvalSelectionUpdate,
+)
+from app.services.evaluations import recover_stale_runs, stop_key
+from app.workers.queue import enqueue_evaluation, get_pool
+
+router = APIRouter(prefix="/evaluations")
+
+MAX_PAGE = 100
+
+
+async def _agent_or_404(db, agent_id: uuid.UUID) -> Agent:
+    agent = await db.get(Agent, agent_id)
+    if agent is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Agent not found."},
+        )
+    return agent
+
+
+async def _run_or_404(db, run_id: uuid.UUID) -> EvalRun:
+    run = await db.get(EvalRun, run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Evaluation run not found."},
+        )
+    return run
+
+
+@router.get("/questions", response_model=list[EvalQuestionOut])
+async def list_questions(
+    agent_id: uuid.UUID, admin: AdminUser, db: DbSession, lang: str = "en"
+) -> list[EvalQuestionOut]:
+    rows = (
+        await db.scalars(
+            select(EvalQuestion)
+            .where(EvalQuestion.agent_id == agent_id, EvalQuestion.lang == lang)
+            .order_by(EvalQuestion.created_at, EvalQuestion.id)
+        )
+    ).all()
+    return [EvalQuestionOut.model_validate(row) for row in rows]
+
+
+@router.post("/questions", response_model=EvalQuestionOut, status_code=201)
+async def create_question(
+    body: EvalQuestionCreate, admin: AdminUser, db: DbSession
+) -> EvalQuestionOut:
+    await _agent_or_404(db, body.agent_id)
+    question = EvalQuestion(
+        agent_id=body.agent_id, lang=body.lang, text=body.text.strip(), selected=True
+    )
+    db.add(question)
+    await db.commit()
+    await db.refresh(question)
+    return EvalQuestionOut.model_validate(question)
+
+
+@router.patch("/questions/{question_id}", response_model=EvalQuestionOut)
+async def update_question(
+    question_id: uuid.UUID, body: EvalQuestionUpdate, admin: AdminUser, db: DbSession
+) -> EvalQuestionOut:
+    question = await db.get(EvalQuestion, question_id)
+    if question is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Question not found."},
+        )
+    if body.text is not None:
+        question.text = body.text.strip()
+    if body.selected is not None:
+        question.selected = body.selected
+    await db.commit()
+    await db.refresh(question)
+    return EvalQuestionOut.model_validate(question)
+
+
+@router.delete("/questions/{question_id}", status_code=204)
+async def delete_question(question_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
+    question = await db.get(EvalQuestion, question_id)
+    if question is not None:
+        await db.delete(question)
+        await db.commit()
+
+
+@router.put("/questions/selection", response_model=list[EvalQuestionOut])
+async def set_selection(
+    body: EvalSelectionUpdate, admin: AdminUser, db: DbSession
+) -> list[EvalQuestionOut]:
+    """Select or clear every question of one agent and language."""
+    rows = (
+        await db.scalars(
+            select(EvalQuestion).where(
+                EvalQuestion.agent_id == body.agent_id,
+                EvalQuestion.lang == body.lang,
+            )
+        )
+    ).all()
+    for row in rows:
+        row.selected = body.selected
+    await db.commit()
+    return [EvalQuestionOut.model_validate(row) for row in rows]
+
+
+@router.get("/runs", response_model=EvalRunPage)
+async def list_runs(
+    agent_id: uuid.UUID,
+    admin: AdminUser,
+    db: DbSession,
+    limit: int = 10,
+    offset: int = 0,
+) -> EvalRunPage:
+    limit = max(1, min(limit, MAX_PAGE))
+    offset = max(0, offset)
+    await recover_stale_runs(await get_pool(), agent_id)
+    total = (
+        await db.scalar(
+            select(func.count()).select_from(EvalRun).where(EvalRun.agent_id == agent_id)
+        )
+    ) or 0
+    rows = (
+        await db.scalars(
+            select(EvalRun)
+            .where(EvalRun.agent_id == agent_id)
+            .order_by(EvalRun.started_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    return EvalRunPage(
+        items=[EvalRunOut.model_validate(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/runs", response_model=EvalRunOut, status_code=201)
+async def start_run(body: EvalRunCreate, admin: AdminUser, db: DbSession) -> EvalRunOut:
+    await _agent_or_404(db, body.agent_id)
+    # A dead worker must not block this agent forever.
+    await recover_stale_runs(await get_pool(), body.agent_id)
+    running = await db.scalar(
+        select(EvalRun.id).where(
+            EvalRun.agent_id == body.agent_id, EvalRun.status == "running"
+        )
+    )
+    if running is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "already_running",
+                "message": "This agent already has a running evaluation. Stop it first.",
+            },
+        )
+    selected = (
+        await db.scalar(
+            select(func.count())
+            .select_from(EvalQuestion)
+            .where(
+                EvalQuestion.agent_id == body.agent_id,
+                EvalQuestion.lang == body.lang,
+                EvalQuestion.selected.is_(True),
+            )
+        )
+    ) or 0
+    if selected == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "no_questions", "message": "Select at least one question."},
+        )
+
+    run = EvalRun(
+        agent_id=body.agent_id,
+        created_by=admin.id,
+        lang=body.lang,
+        status="running",
+        total=min(selected, settings.eval_max_questions),
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+    await enqueue_evaluation(run.id)
+    return EvalRunOut.model_validate(run)
+
+
+@router.get("/runs/{run_id}", response_model=EvalRunOut)
+async def get_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRunOut:
+    run = await _run_or_404(db, run_id)
+    if run.status == "running":
+        await recover_stale_runs(await get_pool(), run.agent_id)
+        await db.refresh(run)
+    return EvalRunOut.model_validate(run)
+
+
+@router.post("/runs/{run_id}/stop", response_model=EvalRunOut)
+async def stop_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRunOut:
+    run = await _run_or_404(db, run_id)
+    if run.status == "running":
+        pool = await get_pool()
+        await recover_stale_runs(pool, run.agent_id)
+        await db.refresh(run)
+        if run.status == "running":
+            await pool.set(stop_key(run_id), "1", ex=60 * 60 * 24)
+    return EvalRunOut.model_validate(run)
+
+
+@router.get("/runs/{run_id}/results", response_model=EvalResultPage)
+async def list_results(
+    run_id: uuid.UUID,
+    admin: AdminUser,
+    db: DbSession,
+    limit: int = 50,
+    offset: int = 0,
+) -> EvalResultPage:
+    await _run_or_404(db, run_id)
+    limit = max(1, min(limit, MAX_PAGE))
+    offset = max(0, offset)
+    total = (
+        await db.scalar(
+            select(func.count()).select_from(EvalResult).where(EvalResult.run_id == run_id)
+        )
+    ) or 0
+    rows = (
+        await db.scalars(
+            select(EvalResult)
+            .where(EvalResult.run_id == run_id)
+            .order_by(EvalResult.created_at, EvalResult.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    return EvalResultPage(
+        items=[EvalResultOut.model_validate(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.patch("/results/{result_id}", response_model=EvalResultOut)
+async def set_feedback(
+    result_id: uuid.UUID, body: EvalFeedbackUpdate, admin: AdminUser, db: DbSession
+) -> EvalResultOut:
+    result = await db.get(EvalResult, result_id)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Result not found."},
+        )
+    result.feedback = "" if body.feedback == "none" else body.feedback
+    result.notes = body.notes
+    await db.commit()
+    await db.refresh(result)
+    return EvalResultOut.model_validate(result)
