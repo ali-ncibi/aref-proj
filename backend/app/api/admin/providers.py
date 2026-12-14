@@ -23,6 +23,8 @@ def _out(provider: ProviderConfig) -> ProviderOut:
         base_url=provider.base_url,
         model=provider.model,
         embedding_dim=provider.embedding_dim,
+        input_price=provider.input_price,
+        output_price=provider.output_price,
         is_default=provider.is_default,
         has_api_key=bool(provider.api_key_encrypted),
         extra=provider.extra or {},
@@ -58,6 +60,8 @@ async def create_provider(body: ProviderCreate, admin: AdminUser, db: DbSession)
         model=body.model,
         api_key_encrypted=encrypt_secret(body.api_key) if body.api_key else None,
         embedding_dim=body.embedding_dim,
+        input_price=body.input_price,
+        output_price=body.output_price,
         is_default=body.is_default,
         extra=body.extra,
     )
@@ -82,6 +86,11 @@ async def update_provider(
         provider.api_key_encrypted = encrypt_secret(body.api_key) if body.api_key else None
     if body.embedding_dim is not None:
         provider.embedding_dim = body.embedding_dim
+    # An explicit null clears the price, so check which fields the request sent.
+    if "input_price" in body.model_fields_set:
+        provider.input_price = body.input_price
+    if "output_price" in body.model_fields_set:
+        provider.output_price = body.output_price
     if body.extra is not None:
         provider.extra = body.extra
     if body.is_default is not None:

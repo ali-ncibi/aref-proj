@@ -32,10 +32,6 @@ EXPORT_MIME = {
     "application/vnd.google-apps.drawing": ("application/pdf", ".pdf"),
 }
 SUPPORTED_SUFFIXES = {".pdf", ".docx"} | TEXT_SUFFIXES | HTML_SUFFIXES
-MAX_FOLDERS = 200
-MAX_FILES = 2000
-TIMEOUT = 60.0
-
 
 class DriveError(Exception):
     """A Drive call failed. The message is safe to show to an admin."""
@@ -69,7 +65,7 @@ def authorize_url(client_id: str, redirect_uri: str, scopes: str, state: str) ->
 async def exchange_code(
     client_id: str, client_secret: str, redirect_uri: str, code: str
 ) -> dict:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
         response = await client.post(
             TOKEN_URL,
             data={
@@ -88,7 +84,7 @@ async def exchange_code(
 async def refresh_access_token(
     client_id: str, client_secret: str, refresh_token: str
 ) -> str:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
         response = await client.post(
             TOKEN_URL,
             data={
@@ -106,7 +102,7 @@ async def refresh_access_token(
 
 
 async def account_email(access_token: str) -> str:
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
         response = await client.get(
             USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"}
         )
@@ -130,7 +126,7 @@ class DriveClient:
             self.client_id, self.client_secret, self.refresh_token
         )
         self._http = httpx.AsyncClient(
-            timeout=TIMEOUT, headers={"Authorization": f"Bearer {self._token}"}
+            timeout=settings.drive_timeout, headers={"Authorization": f"Bearer {self._token}"}
         )
         return self
 
@@ -177,7 +173,11 @@ class DriveClient:
         entries: list[RemoteEntry] = []
         pending = [folder_id or "root"]
         visited: set[str] = set()
-        while pending and len(visited) < MAX_FOLDERS and len(entries) < MAX_FILES:
+        while (
+            pending
+            and len(visited) < settings.drive_max_folders
+            and len(entries) < settings.drive_max_files
+        ):
             current = pending.pop(0)
             if current in visited:
                 continue

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from docx import Document as DocxDocument
@@ -25,15 +26,22 @@ def _html_to_text(raw: str) -> str:
     return re.sub(r"[ \t]+", " ", raw)
 
 
-def parse(filename: str, data: bytes) -> list[tuple[int | None, str]]:
-    """Return (page, text) pairs. Blocking: call it in a thread."""
+def parse(
+    filename: str,
+    data: bytes,
+    on_window: Callable[[int, int, int], None] | None = None,
+) -> list[tuple[int | None, str]]:
+    """Return (page, text) pairs. Blocking: call it in a thread.
+
+    ``on_window(first, last, total)`` reports the pages read in a PDF pass.
+    """
     suffix = Path(filename).suffix.lower()
 
     if suffix == ".pdf":
         if settings.ingest_parser.strip().lower() == "docling":
             from app.ingestion import docling_parser
 
-            return docling_parser.parse_pdf(data)
+            return docling_parser.parse_pdf(data, on_window=on_window)
 
         reader = PdfReader(io.BytesIO(data))
         pages = []

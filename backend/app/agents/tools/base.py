@@ -50,7 +50,11 @@ class ToolContext:
                     "document_id": str(item["document_id"]),
                     "title": item["title"],
                     "page": item["page"],
+                    # Saved at ingestion, so the preview needs no second search.
+                    "boxes": list(item.get("boxes") or []),
                     "snippet": str(item["text"])[:280],
+                    # The full passage lets the evaluation check the terms.
+                    "text": str(item["text"]),
                 }
             )
             known[chunk_id] = index

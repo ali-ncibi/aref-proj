@@ -18,6 +18,8 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 const route = useRoute()
 const api = useApi()
 const toast = useToast()
+// The same defaults a new version gets from the API; both read the root .env.
+const defaults = useRuntimeConfig().public.agentDefaults
 const agentId = String(route.params.id)
 
 const detail = ref<AgentDetail | null>(null)
@@ -36,9 +38,9 @@ const form = reactive({
   description: '',
   prompt: '',
   model: '',
-  temperature: '0.2',
-  max_tokens: '1024',
-  step_cap: '8',
+  temperature: String(defaults.temperature),
+  max_tokens: String(defaults.maxTokens),
+  step_cap: String(defaults.stepCap),
 })
 const builtinSelection = ref<Record<string, boolean>>({})
 const kbSearch = computed({
@@ -50,6 +52,9 @@ const kbSearch = computed({
 const catalog = ref<ToolCatalog>({ builtin: [], servers: [] })
 const mcpSelection = ref<Record<string, string[]>>({})
 const scopes = ref<KbScope[]>([])
+
+const deleteModal = reactive({ open: false })
+const deleting = ref(false)
 
 const playgroundInput = ref('')
 const playgroundResult = ref<PlaygroundResult | null>(null)
@@ -68,6 +73,12 @@ const {
 )
 
 const playgroundQuotaLabel = computed(() => formatQuotaLabel(playgroundQuota.value))
+
+function statusColor(status?: string): 'success' | 'neutral' | 'warning' {
+  if (status === 'published') return 'success'
+  if (status === 'archived') return 'neutral'
+  return 'warning'
+}
 
 const tabs = [
   {
@@ -136,11 +147,11 @@ async function load() {
     selection[serverId] = [...(selection[serverId] ?? []), tool.name]
   }
   mcpSelection.value = selection
-  builtinSelection.value = {
-    search_knowledge_base: tools.some((tool) => tool.name === 'search_knowledge_base'),
-    web_search: tools.some((tool) => tool.name === 'web_search'),
-    calculator: tools.some((tool) => tool.name === 'calculator'),
-  }
+  builtinSelection.value = Object.fromEntries(
+    tools
+      .filter((tool) => tool.kind === 'builtin')
+      .map((tool) => [tool.name, true]),
+  )
 
   runs.value = await api<RunOut[]>(`/admin/agents/${agentId}/runs`)
 }
@@ -218,8 +229,8 @@ async function save() {
         prompt: form.prompt,
         model: form.model,
         temperature: Number(form.temperature) || 0,
-        max_tokens: Number(form.max_tokens) || 1024,
-        step_cap: Number(form.step_cap) || 8,
+        max_tokens: Number(form.max_tokens) || defaults.maxTokens,
+        step_cap: Number(form.step_cap) || defaults.stepCap,
         tools: toolsPayload(),
         knowledge_bases: scopes.value,
       },
@@ -230,6 +241,34 @@ async function save() {
     toast.add({ title: 'Could not save the draft', color: 'error' })
   } finally {
     saving.value = false
+  }
+}
+
+async function setStatus(action: 'archive' | 'restore') {
+  try {
+    detail.value = await api<AgentDetail>(`/admin/agents/${agentId}/${action}`, {
+      method: 'POST',
+    })
+    toast.add({
+      title: action === 'archive' ? 'Agent archived' : 'Agent restored',
+      color: 'success',
+    })
+  } catch {
+    toast.add({ title: 'Could not change the agent status', color: 'error' })
+  }
+}
+
+async function remove() {
+  deleting.value = true
+  try {
+    await api(`/admin/agents/${agentId}`, { method: 'DELETE' })
+    deleteModal.open = false
+    await navigateTo('/admin/agents')
+    toast.add({ title: 'Agent deleted', color: 'success' })
+  } catch {
+    toast.add({ title: 'Could not delete the agent', color: 'error' })
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -332,10 +371,7 @@ onMounted(async () => {
         </template>
         <template #right>
           <div class="flex items-center gap-2">
-            <UBadge
-              :color="detail?.status === 'published' ? 'success' : 'warning'"
-              variant="subtle"
-            >
+            <UBadge :color="statusColor(detail?.status)" variant="subtle">
               {{ detail?.status }}
             </UBadge>
             <UButton
@@ -352,6 +388,30 @@ onMounted(async () => {
               :loading="publishing"
               @click="publish"
             />
+            <UButton
+              v-if="detail?.status !== 'archived'"
+              icon="i-lucide-archive"
+              color="neutral"
+              variant="ghost"
+              aria-label="Archive"
+              @click="setStatus('archive')"
+            />
+            <UButton
+              v-else
+              icon="i-lucide-archive-restore"
+              color="neutral"
+              variant="ghost"
+              aria-label="Restore"
+              @click="setStatus('restore')"
+            />
+            <UButton
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="ghost"
+              aria-label="Delete"
+              @click="deleteModal.open = true"
+            />
+            <UColorModeButton size="xs" />
           </div>
         </template>
       </UDashboardNavbar>
@@ -391,7 +451,7 @@ onMounted(async () => {
         <UCard v-if="tab === 'model'">
           <div class="grid gap-4 sm:grid-cols-2">
             <UFormField label="Model" help="Empty uses the default LLM provider model.">
-              <UInput v-model="form.model" placeholder="gpt-4o-mini" class="w-full" />
+              <UInput v-model="form.model" :placeholder="defaults.model" class="w-full" />
             </UFormField>
             <UFormField label="Temperature" help="Lower is focused; higher is more creative.">
               <UInput v-model="form.temperature" type="number" step="0.1" class="w-full" />
@@ -630,4 +690,19 @@ onMounted(async () => {
       </div>
     </template>
   </UDashboardPanel>
+
+  <UModal v-model:open="deleteModal.open" title="Delete agent">
+    <template #body>
+      <p class="text-sm">
+        Delete <strong>{{ detail?.name }}</strong>? This removes its versions, runs
+        and conversations. You cannot undo this.
+      </p>
+    </template>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton color="neutral" variant="ghost" label="Cancel" @click="deleteModal.open = false" />
+        <UButton color="error" label="Delete" :loading="deleting" @click="remove" />
+      </div>
+    </template>
+  </UModal>
 </template>

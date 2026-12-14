@@ -7,7 +7,10 @@ COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ ./
-RUN pnpm generate
+# Compose passes the values of the root .env as one argument. The file itself
+# never enters a build context, and a change to it still rebuilds this step.
+ARG UI_ENV
+RUN printf '%s\n' "$UI_ENV" > .env && pnpm exec nuxt generate --dotenv .env && rm -f .env
 
 FROM nginx:1.27-alpine
 

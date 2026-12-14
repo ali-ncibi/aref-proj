@@ -48,12 +48,12 @@ function money(value: number | null) {
     <div class="rounded-xl border border-default p-4">
       <p class="text-xs font-medium uppercase tracking-wide text-muted">Tokens</p>
       <p class="mt-2 text-3xl font-semibold">{{ nf(tokens) }}</p>
-      <p class="mt-1 text-xs text-muted">{{ tokensNote ?? 'Prompt and completion' }}</p>
+      <p class="mt-1 text-xs text-muted">{{ tokensNote ?? 'Prompt, completion and embedding' }}</p>
     </div>
     <div class="rounded-xl border border-default p-4">
       <p class="text-xs font-medium uppercase tracking-wide text-muted">Est. cost</p>
       <p class="mt-2 text-3xl font-semibold">{{ money(cost) }}</p>
-      <p class="mt-1 text-xs text-muted">Estimated from public list prices</p>
+      <p class="mt-1 text-xs text-muted">Set on the default LLM and embedding providers</p>
     </div>
   </div>
 </template>

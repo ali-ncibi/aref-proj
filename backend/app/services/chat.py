@@ -40,7 +40,6 @@ SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
-
 async def load_history(db: AsyncSession, conversation_id: uuid.UUID) -> list[BaseMessage]:
     rows = (
         await db.scalars(
@@ -151,6 +150,7 @@ async def stream_reply(
                 stored_run.error = outcome.error
                 stored_run.prompt_tokens = outcome.prompt_tokens
                 stored_run.completion_tokens = outcome.completion_tokens
+                stored_run.embedding_tokens = outcome.embedding_tokens
                 stored_run.finished_at = datetime.now(UTC)
 
             await usage.record(
@@ -160,6 +160,7 @@ async def stream_reply(
                 run_id=run.id,
                 prompt_tokens=outcome.prompt_tokens,
                 completion_tokens=outcome.completion_tokens,
+                embedding_tokens=outcome.embedding_tokens,
             )
             await session.commit()
 

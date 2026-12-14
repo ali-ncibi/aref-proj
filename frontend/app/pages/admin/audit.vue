@@ -15,7 +15,7 @@ const views = ref<ConversationView[]>([])
 const total = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
-const pageSize = 50
+const pageSize = useRuntimeConfig().public.pageSize
 const filters = reactive({ admin_email: 'all', agent_name: 'all', since: '', until: '' })
 const actions = ref<AuditEvent[]>([])
 const actionsLoading = ref(true)
@@ -103,6 +103,9 @@ watch(filters, () => load(true), { deep: true })
       <UDashboardNavbar title="Audit log">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UColorModeButton size="xs" />
         </template>
       </UDashboardNavbar>
     </template>

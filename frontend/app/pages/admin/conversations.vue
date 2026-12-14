@@ -18,7 +18,7 @@ const conversations = ref<AdminConversation[]>([])
 const total = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
-const pageSize = 50
+const pageSize = useRuntimeConfig().public.pageSize
 const filters = reactive({ agent_id: 'all', user_id: 'all', since: '', until: '' })
 const selected = ref<AdminConversationDetail | null>(null)
 const transcriptOpen = computed({
@@ -112,6 +112,9 @@ watch(filters, () => loadConversations(true), { deep: true })
       <UDashboardNavbar title="Conversations">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UColorModeButton size="xs" />
         </template>
       </UDashboardNavbar>
     </template>

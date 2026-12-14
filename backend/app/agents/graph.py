@@ -58,11 +58,36 @@ async def close_checkpointer() -> None:
     _compiled.clear()
 
 
+def _content_text(content: Any) -> str:
+    """Providers may return content as text pieces. Send back one string."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                parts.append(str(block.get("text", "")))
+        return "".join(parts)
+    return ""
+
+
+def _normalize(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Flatten list content: Mistral rejects an assistant content array with 422."""
+    return [
+        message.model_copy(update={"content": _content_text(message.content)})
+        if isinstance(message.content, list)
+        else message
+        for message in messages
+    ]
+
+
 async def _agent_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     conf = config.get("configurable") or {}
     model = conf["model"]
     system_prompt = conf.get("system_prompt") or SYSTEM_DEFAULT
-    messages = list(state["messages"])
+    messages = _normalize(list(state["messages"]))
     if not messages or not isinstance(messages[0], SystemMessage):
         messages = [SystemMessage(content=system_prompt)] + messages
     response = await model.ainvoke(messages, config=config)

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agents.tools.base import ToolContext
 from app.agents.tools.calculator import build_calculator_tool
 from app.agents.tools.rag import build_rag_tool
+from app.agents.tools.read_url import build_read_url_tool
 from app.agents.tools.web_search import build_web_search_tool
 from app.db.models import AgentTool, AgentVersion, McpServer, McpTool, ProviderConfig
 from app.llm.gateway import LLMGateway
@@ -88,6 +89,9 @@ async def build_tools(
 
     if "calculator" in declared_names:
         tools["calculator"] = build_calculator_tool()
+
+    if "read_url" in declared_names:
+        tools["read_url"] = build_read_url_tool()
 
     tools.update(await _load_mcp_tools(db, list(declared)))
     return tools

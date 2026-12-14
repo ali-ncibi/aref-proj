@@ -12,6 +12,9 @@ export function useCitationMarkdown(
   citations: () => Citation[] | undefined,
 ) {
   const anchorPrefix = useId()
+  // The pattern is the same as the API's: CITATION_MAX_NUMBER digits at most.
+  const digits = String(useRuntimeConfig().public.citationMaxNumber).length
+  const citationRef = new RegExp(`^\\[(\\d{1,${digits}})\\]`)
 
   function citationNumber(citation: Citation, index: number) {
     return citation.number ?? index + 1
@@ -45,7 +48,7 @@ export function useCitationMarkdown(
 
   md.inline.ruler.before('link', 'citation_ref', (state, silent) => {
     if (state.src.charCodeAt(state.pos) !== 0x5b) return false
-    const match = /^\[(\d{1,3})\]/.exec(state.src.slice(state.pos, state.pos + 6))
+    const match = citationRef.exec(state.src.slice(state.pos, state.pos + digits + 3))
     if (!match) return false
     const number = Number(match[1])
     if (!citedNumbers.value.has(number)) return false

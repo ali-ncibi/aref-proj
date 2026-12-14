@@ -30,7 +30,6 @@ from app.workers.queue import enqueue_sync
 
 router = APIRouter()
 DRIVE = "drive"
-STATE_TTL = 600
 
 
 def callback_url(app: ConnectorApp | None) -> str:
@@ -300,7 +299,7 @@ async def start_drive_oauth(
         json.dumps(
             {"connector_id": str(connector.id), "email": admin.email, "return_to": path}
         ),
-        ex=STATE_TTL,
+        ex=settings.connector_state_ttl,
     )
     return RedirectResponse(
         authorize_url(

@@ -8,6 +8,7 @@ const emit = defineEmits<{ changed: [] }>()
 
 const api = useApi()
 const toast = useToast()
+const pollMs = useRuntimeConfig().public.pollInterval
 const route = useRoute()
 const router = useRouter()
 
@@ -146,7 +147,7 @@ async function syncNow(connector: ConnectorOut) {
   }
   try {
     for (let attempt = 0; attempt < 80; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await new Promise((resolve) => setTimeout(resolve, pollMs))
       const rowsNow = await api<ConnectorOut[]>('/admin/connectors')
       connectors.value = rowsNow
       const row = rowsNow.find((item) => item.id === connector.id)

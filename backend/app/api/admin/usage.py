@@ -53,6 +53,7 @@ async def run_trace(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> RunOu
         error=run.error,
         prompt_tokens=run.prompt_tokens,
         completion_tokens=run.completion_tokens,
+        embedding_tokens=run.embedding_tokens,
         latency_ms=run.latency_ms,
         started_at=run.started_at,
         finished_at=run.finished_at,

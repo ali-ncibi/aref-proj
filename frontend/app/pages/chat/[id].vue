@@ -16,6 +16,14 @@ interface UiMessage {
   tools?: { name: string; state: 'running' | 'done'; preview?: string }[]
 }
 
+interface PreviewSource {
+  documentId: string
+  title: string
+  page: number | null
+  snippet: string
+  boxes: Citation['boxes']
+}
+
 const route = useRoute()
 const api = useApi()
 const conversationId = computed(() => String(route.params.id))
@@ -27,6 +35,8 @@ const error = ref('')
 const quota = ref<QuotaSnapshot | null>(null)
 const loading = ref(true)
 const scroller = ref<HTMLElement | null>(null)
+const previewOpen = ref(false)
+const preview = ref<PreviewSource | null>(null)
 const { streaming, send, stop } = useChatStream()
 
 const agent = computed(() => agents.value.find((item) => item.id === conversation.value?.agent_id))
@@ -59,6 +69,52 @@ async function scrollDown() {
   if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
 }
 
+function openCitation(citation: Citation) {
+  preview.value = {
+    documentId: citation.document_id,
+    title: citation.title,
+    page: citation.page ?? null,
+    snippet: citation.snippet ?? '',
+    boxes: citation.boxes ?? [],
+  }
+  previewOpen.value = true
+}
+
+// The open source lives in the URL, so a reload or a shared link lands on it.
+async function syncQuery() {
+  const source = previewOpen.value ? preview.value?.documentId : undefined
+  const page = previewOpen.value && preview.value?.page ? String(preview.value.page) : undefined
+  if (
+    String(route.query.source ?? '') === String(source ?? '') &&
+    String(route.query.page ?? '') === String(page ?? '')
+  ) {
+    return
+  }
+  const query = { ...route.query } as Record<string, string>
+  if (source) query.source = source
+  else delete query.source
+  if (page) query.page = page
+  else delete query.page
+  await navigateTo({ path: `/chat/${conversationId.value}`, query, replace: true })
+}
+
+watch(previewOpen, () => void syncQuery())
+
+function openFromQuery() {
+  const source = route.query.source
+  if (typeof source !== 'string') return
+  const page = Number(route.query.page) || null
+  const citation = messages.value
+    .flatMap((message) => message.citations || [])
+    .find((item) => item.document_id === source && (!page || item.page === page))
+  if (citation) {
+    openCitation(citation)
+    return
+  }
+  preview.value = { documentId: source, title: 'Document', page, snippet: '', boxes: [] }
+  previewOpen.value = true
+}
+
 onMounted(async () => {
   try {
     agents.value = await api<GrantedAgent[]>('/agents')
@@ -76,8 +132,18 @@ onMounted(async () => {
     }
   } catch {
     error.value = 'This conversation is not available.'
-  } finally {
     loading.value = false
+    return
+  }
+  loading.value = false
+  openFromQuery()
+
+  // The new-chat page hands the first message over as a draft.
+  const draft = route.query.draft
+  if (typeof draft === 'string' && draft.trim()) {
+    input.value = draft.trim()
+    await navigateTo(`/chat/${conversationId.value}`, { replace: true })
+    await submit()
   }
 })
 
@@ -134,12 +200,25 @@ async function submit() {
     },
   })
 
-  // The server is the source of truth: reload instead of trusting local state.
-  try {
-    await load()
-  } catch {
-    // keep the streamed answer on screen
+  // A good stream is already the saved answer. A failed or empty run is what
+  // the server knows better, so reload only then.
+  if (error.value || !reply.content.trim()) {
+    try {
+      await load()
+    } catch {
+      // keep the streamed answer on screen
+    }
   }
+}
+
+const lastQuestion = computed(
+  () => [...messages.value].reverse().find((message) => message.role === 'user')?.content ?? '',
+)
+
+async function regenerate() {
+  if (!lastQuestion.value || streaming.value) return
+  input.value = lastQuestion.value
+  await submit()
 }
 
 const quotaLabel = computed(() => formatQuotaLabel(quota.value))
@@ -164,6 +243,7 @@ const warning = computed(() => quotaWarning(quota.value))
               {{ quotaLabel }}
             </UBadge>
             <UBadge v-if="agent?.name" color="primary" variant="subtle">{{ agent.name }}</UBadge>
+            <UColorModeButton size="xs" />
           </div>
         </template>
       </UDashboardNavbar>
@@ -199,15 +279,26 @@ const warning = computed(() => quotaWarning(quota.value))
             :citations="message.citations"
             :tools="message.tools"
             :streaming="streaming && index === messages.length - 1 && message.role === 'assistant'"
+            :last="!streaming && index === messages.length - 1 && message.role === 'assistant'"
+            @preview="openCitation"
+            @regenerate="regenerate"
           />
 
-          <UAlert
+          <div
             v-if="error"
-            color="error"
-            variant="soft"
-            icon="i-lucide-triangle-alert"
-            :description="error"
-          />
+            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-error/30 bg-error/5 p-3"
+          >
+            <span class="text-sm text-error">{{ error }}</span>
+            <UButton
+              v-if="lastQuestion && !streaming"
+              icon="i-lucide-rotate-ccw"
+              label="Retry"
+              color="error"
+              variant="soft"
+              size="xs"
+              @click="regenerate"
+            />
+          </div>
         </div>
       </div>
     </template>
@@ -228,4 +319,13 @@ const warning = computed(() => quotaWarning(quota.value))
       </div>
     </template>
   </UDashboardPanel>
+
+  <ChatDocumentPreview
+    v-model:open="previewOpen"
+    :document-id="preview?.documentId ?? ''"
+    :title="preview?.title ?? ''"
+    :page="preview?.page ?? null"
+    :snippet="preview?.snippet ?? ''"
+    :boxes="preview?.boxes ?? []"
+  />
 </template>

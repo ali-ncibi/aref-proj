@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.core.config import settings
+
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -112,6 +114,9 @@ class ProviderOut(ORMModel):
     base_url: str
     model: str
     embedding_dim: int | None = None
+    # USD per 1M tokens, used by the cost report for the default LLM and embedding providers.
+    input_price: float | None = None
+    output_price: float | None = None
     is_default: bool
     has_api_key: bool = False
     extra: dict[str, Any] = Field(default_factory=dict)
@@ -124,6 +129,8 @@ class ProviderCreate(BaseModel):
     model: str = ""
     api_key: str | None = None
     embedding_dim: int | None = None
+    input_price: float | None = Field(default=None, ge=0)
+    output_price: float | None = Field(default=None, ge=0)
     is_default: bool = True
     extra: dict[str, Any] = Field(default_factory=dict)
 
@@ -134,6 +141,8 @@ class ProviderUpdate(BaseModel):
     model: str | None = None
     api_key: str | None = None
     embedding_dim: int | None = None
+    input_price: float | None = Field(default=None, ge=0)
+    output_price: float | None = Field(default=None, ge=0)
     is_default: bool | None = None
     extra: dict[str, Any] | None = None
 
@@ -162,6 +171,20 @@ class CategoryCreate(BaseModel):
     name: str
 
 
+class DocumentProgress(BaseModel):
+    """Where a running ingest is, so a long file does not look stuck."""
+
+    stage: Literal["queued", "reading", "marking", "indexing"]
+    # PDF pages: the window the parser reads now, and the page count.
+    page_from: int | None = None
+    page: int | None = None
+    total_pages: int | None = None
+    # Passages: how many are done, of how many.
+    done: int | None = None
+    total: int | None = None
+    elapsed_seconds: int = 0
+
+
 class DocumentOut(ORMModel):
     id: uuid.UUID
     knowledge_base_id: uuid.UUID
@@ -173,7 +196,10 @@ class DocumentOut(ORMModel):
     source: str
     status: str
     error: str | None = None
+    # Only set while the document is pending and a worker is on it.
+    progress: DocumentProgress | None = None
     created_at: datetime
+    updated_at: datetime
 
 
 class ReindexOut(BaseModel):
@@ -251,6 +277,8 @@ class EvalQuestionOut(ORMModel):
     lang: str
     text: str
     selected: bool
+    expected_document_id: uuid.UUID | None = None
+    expect_absent: bool = False
     created_at: datetime
 
 
@@ -258,11 +286,15 @@ class EvalQuestionCreate(BaseModel):
     agent_id: uuid.UUID
     lang: Literal["en", "fr"] = "en"
     text: str = Field(min_length=1, max_length=2000)
+    expected_document_id: uuid.UUID | None = None
+    expect_absent: bool = False
 
 
 class EvalQuestionUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=2000)
     selected: bool | None = None
+    expected_document_id: uuid.UUID | None = None
+    expect_absent: bool | None = None
 
 
 class EvalSelectionUpdate(BaseModel):
@@ -425,9 +457,9 @@ class AgentDetail(AgentOut):
     draft_version_id: uuid.UUID
     prompt: str = ""
     model: str = ""
-    temperature: float = 0.2
-    max_tokens: int = 1024
-    step_cap: int = 8
+    temperature: float = settings.default_temperature
+    max_tokens: int = settings.max_output_tokens
+    step_cap: int = settings.default_step_cap
     tools: list[AgentToolOut] = Field(default_factory=list)
     knowledge_bases: list[KbScope] = Field(default_factory=list)
     versions: list[AgentVersionOut] = Field(default_factory=list)
@@ -471,10 +503,20 @@ class RunOut(ORMModel):
     error: str | None = None
     prompt_tokens: int
     completion_tokens: int
+    embedding_tokens: int = 0
     latency_ms: int
     started_at: datetime
     finished_at: datetime | None = None
     steps: list[RunStepOut] = Field(default_factory=list)
+
+
+class PageHighlight(BaseModel):
+    """One marked part of a page, in page points with the origin at the top left."""
+
+    x: float
+    y: float
+    width: float
+    height: float
 
 
 class Citation(BaseModel):
@@ -484,6 +526,30 @@ class Citation(BaseModel):
     snippet: str = ""
     # The number the model used in the answer, so the UI can link it.
     number: int | None = None
+    # Where the passage sits on the page, saved at ingestion.
+    boxes: list[PageHighlight] = Field(default_factory=list)
+
+
+class DocumentPageOut(BaseModel):
+    """One rendered PDF page and the boxes of the cited passage."""
+
+    filename: str = ""
+    page: int
+    page_count: int
+    width: float
+    height: float
+    # False for a scanned page: it has no text layer, so nothing can be marked.
+    has_text: bool = True
+    image: str
+    highlights: list[PageHighlight] = Field(default_factory=list)
+
+
+class DocumentTextOut(BaseModel):
+    """The text of a Word, Excel, PowerPoint or plain text file."""
+
+    filename: str = ""
+    kind: str
+    text: str
 
 
 class PlaygroundResult(BaseModel):
@@ -510,6 +576,10 @@ class GrantedAgent(BaseModel):
 class ConversationCreate(BaseModel):
     agent_id: uuid.UUID
     title: str = "New conversation"
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class ConversationOut(ORMModel):
@@ -558,7 +628,7 @@ class AdminConversationPage(BaseModel):
     total_including_private: int = 0
     # Count of the conversations above that have at least one message.
     total_with_messages: int = 0
-    limit: int = 50
+    limit: int = settings.page_size
     offset: int = 0
 
 
@@ -575,7 +645,7 @@ class ConversationViewOut(ORMModel):
 class ConversationViewPage(BaseModel):
     items: list[ConversationViewOut] = Field(default_factory=list)
     total: int = 0
-    limit: int = 50
+    limit: int = settings.page_size
     offset: int = 0
 
 
@@ -609,6 +679,7 @@ class UsageBucket(BaseModel):
     runs: int
     prompt_tokens: int
     completion_tokens: int
+    embedding_tokens: int = 0
     total_tokens: int
 
 
@@ -616,6 +687,7 @@ class UsageSummary(BaseModel):
     buckets: list[UsageBucket]
     total_runs: int
     total_tokens: int
+    embedding_tokens: int = 0
     # None when no run had a model with a listed price.
     total_cost_usd: float | None = None
     by_agent: list[dict[str, Any]] = Field(default_factory=list)

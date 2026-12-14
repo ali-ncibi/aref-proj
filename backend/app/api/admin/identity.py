@@ -67,6 +67,11 @@ async def update_user(
     if body.role is not None:
         user.role = body.role
     if body.is_active is not None:
+        if body.is_active is False and user.id == admin.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "self_ban", "message": "You cannot ban your own account."},
+            )
         user.is_active = body.is_active
     if body.password:
         user.password_hash = hash_password(body.password)

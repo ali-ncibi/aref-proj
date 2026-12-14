@@ -30,12 +30,35 @@ async def close_pool() -> None:
     _pool = None
 
 
-async def enqueue_ingest(document_id: uuid.UUID) -> None:
+async def enqueue_ingest(document_id: uuid.UUID) -> bool:
+    """Queue one ingest per document.
+
+    The job id is the document id, so a second reindex while a job waits does
+    not add a duplicate, and it returns False. ARQ keeps the key of a finished
+    job for an hour; that key is removed first, or a new reindex would be
+    refused as a duplicate.
+    """
+    job_id = f"ingest:{document_id}"
     try:
         pool = await get_pool()
-        await pool.enqueue_job("ingest_document", str(document_id))
+        # A job in the queue waits or runs. Then this file needs no second job.
+        if await pool.zscore("arq:queue", job_id) is not None:
+            return False
+        # The job is not in the queue, so an old key is a finished job, or a
+        # marker left by a worker that died. Both must go before a new job:
+        # ARQ refuses an id that has a job key or a result key.
+        await pool.delete(
+            f"arq:job:{job_id}",
+            f"arq:result:{job_id}",
+            f"arq:in-progress:{job_id}",
+        )
+        job = await pool.enqueue_job(
+            "ingest_document", str(document_id), _job_id=job_id
+        )
+        return job is not None
     except Exception as exc:
         log.error("could not enqueue ingestion for %s: %s", document_id, exc)
+        return False
 
 
 async def enqueue_evaluation(run_id: uuid.UUID) -> None:

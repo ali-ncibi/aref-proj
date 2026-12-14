@@ -8,7 +8,6 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -20,7 +19,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
@@ -84,6 +83,9 @@ class ProviderConfig(Timestamped, Base):
     model: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     api_key_encrypted: Mapped[str | None] = mapped_column(Text)
     embedding_dim: Mapped[int | None] = mapped_column(Integer)
+    # USD per 1M tokens. The cost report uses the default LLM provider's prices.
+    input_price: Mapped[float | None] = mapped_column(Float)
+    output_price: Mapped[float | None] = mapped_column(Float)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     extra: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
@@ -191,10 +193,9 @@ class Chunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     page: Mapped[int | None] = mapped_column(Integer)
+    # Where the passage sits on its PDF page, in page points. Read-only after ingest.
+    boxes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     embedding: Mapped[Any] = mapped_column(Vector(settings.vector_dim))
-    tsv: Mapped[Any] = mapped_column(
-        TSVECTOR, Computed("to_tsvector('simple', coalesce(text, ''))", persisted=True)
-    )
 
     __table_args__ = (
         Index(
@@ -204,7 +205,14 @@ class Chunk(Base):
             postgresql_with={"m": 16, "ef_construction": 64},
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
-        Index("ix_chunk_tsv_gin", "tsv", postgresql_using="gin"),
+        # BM25 keyword index from pg_textsearch (PostgreSQL License). The text
+        # config must match the config used by the query.
+        Index(
+            "ix_chunk_bm25",
+            "text",
+            postgresql_using="bm25",
+            postgresql_with={"text_config": "simple"},
+        ),
     )
 
 
@@ -224,7 +232,11 @@ class Agent(Timestamped, Base):
     published_version_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("user.id"))
 
-    __table_args__ = (CheckConstraint("status in ('draft', 'published')", name="ck_agent_status"),)
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('draft', 'published', 'archived')", name="ck_agent_status"
+        ),
+    )
 
 
 class AgentVersion(Base):
@@ -237,9 +249,15 @@ class AgentVersion(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     prompt: Mapped[str] = mapped_column(Text, nullable=False, default="")
     model: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    temperature: Mapped[float] = mapped_column(Float, nullable=False, default=0.2)
-    max_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=1024)
-    step_cap: Mapped[int] = mapped_column(Integer, nullable=False, default=8)
+    temperature: Mapped[float] = mapped_column(
+        Float, nullable=False, default=settings.default_temperature
+    )
+    max_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=settings.max_output_tokens
+    )
+    step_cap: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=settings.default_step_cap
+    )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("user.id"))
     created_at: Mapped[datetime] = mapped_column(
@@ -419,6 +437,8 @@ class Run(Base):
     error: Mapped[str | None] = mapped_column(Text)
     prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Query embeddings made by the knowledge search tool.
+    embedding_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     latency_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -463,6 +483,7 @@ class UsageEvent(Base):
     )
     prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    embedding_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cost_usd: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(
@@ -539,6 +560,14 @@ class EvalQuestion(Timestamped, Base):
     lang: Mapped[str] = mapped_column(String(8), nullable=False, default="en")
     text: Mapped[str] = mapped_column(Text, nullable=False)
     selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The document that must be retrieved for this question. Used to score
+    # retrieval (recall and hit rate), not the answer text.
+    expected_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("document.id", ondelete="SET NULL")
+    )
+    # True when the documents do not hold the fact. A correct answer says so
+    # and cites nothing; an answer with a citation over-answered.
+    expect_absent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     __table_args__ = (
         CheckConstraint("lang in ('en', 'fr')", name="ck_eval_question_lang"),

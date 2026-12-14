@@ -4,6 +4,7 @@ import type { components } from '~/types/api'
 type KnowledgeBaseOut = components['schemas']['KnowledgeBaseOut']
 type CategoryOut = components['schemas']['CategoryOut']
 type DocumentOut = components['schemas']['DocumentOut']
+type DocumentProgress = components['schemas']['DocumentProgress']
 type ReindexOut = components['schemas']['ReindexOut']
 
 definePageMeta({ middleware: 'admin', layout: 'admin' })
@@ -41,6 +42,63 @@ function formatDate(value: string) {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function formatElapsed(seconds: number) {
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+// Short text for the spinner badge, so a long file shows a page.
+const activeProgress = computed(
+  () => documents.value.find((doc) => doc.status === 'pending')?.progress ?? null,
+)
+const indexingLabel = computed(() => {
+  const progress = activeProgress.value
+  if (!progress) return 'waiting for the worker'
+  if (progress.stage === 'reading' && progress.page && progress.total_pages) {
+    const pages =
+      progress.page_from && progress.page_from !== progress.page
+        ? `pages ${progress.page_from}–${progress.page}`
+        : `page ${progress.page}`
+    return `${pages} of ${progress.total_pages}`
+  }
+  if (progress.total) {
+    const percent = Math.min(99, Math.round(((progress.done ?? 0) / progress.total) * 100))
+    return `${percent}% of the file`
+  }
+  return 'reading the file'
+})
+
+function progressLabel(progress: DocumentProgress | null | undefined) {
+  if (!progress) return 'Waiting for the worker'
+  if (progress.stage === 'reading') {
+    if (progress.page && progress.total_pages) {
+      const last = progress.page
+      return progress.page_from && progress.page_from !== last
+        ? `Reading pages ${progress.page_from}–${last} of ${progress.total_pages}`
+        : `Reading page ${last} of ${progress.total_pages}`
+    }
+    return 'Reading the file'
+  }
+  if (progress.stage === 'marking') {
+    return `Marking passages ${progress.done ?? 0} of ${progress.total ?? 0}`
+  }
+  if (progress.stage === 'indexing') {
+    return `Indexing passages ${progress.done ?? 0} of ${progress.total ?? 0}`
+  }
+  return 'Waiting for the worker'
+}
+
+function waitLine(document: DocumentOut) {
+  const progress = document.progress
+  // Before the worker starts there is no saved state; count from the queue time.
+  const seconds = progress
+    ? progress.elapsed_seconds
+    : Math.max(0, Math.round((Date.now() - new Date(document.updated_at).getTime()) / 1000))
+  return `${progressLabel(progress)} · ${formatElapsed(seconds)}`
 }
 
 const columns = [
@@ -169,8 +227,13 @@ watch(selected, loadCategories)
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UBadge v-if="pending" color="warning" variant="subtle">indexing…</UBadge>
-          <UButton icon="i-lucide-plus" label="New knowledge base" @click="newKb.open = true" />
+          <div class="flex items-center gap-2">
+            <UColorModeButton size="xs" />
+            <UBadge v-if="pending" color="warning" variant="subtle">
+              indexing · {{ indexingLabel }}
+            </UBadge>
+            <UButton icon="i-lucide-plus" label="New knowledge base" @click="newKb.open = true" />
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
@@ -316,6 +379,9 @@ watch(selected, loadCategories)
                   <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
                     {{ row.original.status }}
                   </UBadge>
+                  <p v-if="row.original.status === 'pending'" class="mt-1 text-xs text-muted">
+                    {{ waitLine(row.original) }}
+                  </p>
                   <p
                     v-if="row.original.error"
                     class="mt-1 max-w-xs text-xs text-red-700 dark:text-red-400"

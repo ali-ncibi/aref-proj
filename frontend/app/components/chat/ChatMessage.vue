@@ -8,12 +8,47 @@ const props = defineProps<{
   citations?: Citation[]
   tools?: { name: string; state: 'running' | 'done'; preview?: string }[]
   streaming?: boolean
+  last?: boolean
+}>()
+
+const emit = defineEmits<{
+  preview: [citation: Citation]
+  regenerate: []
 }>()
 
 const { rendered, citationNumber, citationAnchor } = useCitationMarkdown(
   () => props.content,
   () => props.citations,
 )
+
+function citationAt(number: number) {
+  return (props.citations || []).find(
+    (citation, index) => (citation.number ?? index + 1) === number,
+  )
+}
+
+// The [n] markers are raw HTML from markdown, so catch their clicks here.
+function onContentClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  const link = target?.closest('a.citation-ref')
+  if (!link) return
+  event.preventDefault()
+  const number = Number((link.textContent || '').replace(/\D/g, ''))
+  const citation = number ? citationAt(number) : undefined
+  if (citation) emit('preview', citation)
+}
+
+const copied = ref(false)
+
+async function copyAnswer() {
+  try {
+    await navigator.clipboard.writeText(props.content)
+    copied.value = true
+    setTimeout(() => (copied.value = false), 1500)
+  } catch {
+    // The clipboard can be blocked; the answer stays selectable.
+  }
+}
 </script>
 
 <template>
@@ -31,7 +66,12 @@ const { rendered, citationNumber, citationAnchor } = useCitationMarkdown(
         :class="role === 'user' ? 'bg-primary/10' : 'bg-elevated'"
       >
         <div v-if="role === 'user'" class="whitespace-pre-wrap wrap-break-word">{{ content }}</div>
-        <div v-else class="prose prose-sm max-w-none dark:prose-invert" v-html="rendered" />
+        <div
+          v-else
+          class="prose prose-sm max-w-none dark:prose-invert"
+          @click="onContentClick"
+          v-html="rendered"
+        />
         <span v-if="streaming" class="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-current align-middle" />
       </div>
 
@@ -53,19 +93,39 @@ const { rendered, citationNumber, citationAnchor } = useCitationMarkdown(
       </details>
 
       <div v-if="citations?.length" class="flex flex-wrap gap-1">
-        <a
+        <button
           v-for="(citation, index) in citations"
           :id="citationAnchor(citationNumber(citation, index))"
           :key="`${citation.document_id}-${citation.page}-${citationNumber(citation, index)}`"
-          :href="`/api/documents/${citation.document_id}/file`"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex scroll-mt-4 items-center gap-1 rounded border border-muted px-1.5 py-0.5 text-xs text-muted transition hover:text-default target:border-primary target:text-default target:ring-2 target:ring-primary/30"
+          type="button"
+          class="inline-flex scroll-mt-4 items-center gap-1 rounded border border-muted px-1.5 py-0.5 text-xs text-muted transition hover:border-primary/40 hover:text-default focus-visible:border-primary focus-visible:text-default focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none target:border-primary target:text-default target:ring-2 target:ring-primary/30"
+          @click="emit('preview', citation)"
         >
           <span class="font-semibold">[{{ citationNumber(citation, index) }}]</span>
           <UIcon name="i-lucide-file-text" class="size-3" />
-          {{ citation.title }}<span v-if="citation.page"> · p.{{ citation.page }}</span>
-        </a>
+          {{ citation.title }}
+          <span v-if="citation.page"> · page {{ citation.page }}</span>
+        </button>
+      </div>
+
+      <div v-if="role === 'assistant' && content.trim() && !streaming" class="flex gap-1">
+        <UButton
+          :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+          :label="copied ? 'Copied' : 'Copy'"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          @click="copyAnswer"
+        />
+        <UButton
+          v-if="last"
+          icon="i-lucide-refresh-cw"
+          label="Regenerate"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          @click="emit('regenerate')"
+        />
       </div>
     </div>
   </div>

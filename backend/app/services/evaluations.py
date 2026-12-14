@@ -31,6 +31,31 @@ from app.services.chat import scopes_for
 log = logging.getLogger(__name__)
 
 
+def answer_error(
+    *,
+    expect_absent: bool,
+    text: str,
+    citations: list[dict[str, Any]],
+    has_scopes: bool,
+    error: str | None,
+) -> str | None:
+    """Judge one answer. Keywords are spelled out so the tests can read them.
+
+    An absent-fact question is correct when the answer cites nothing. When it
+    cites a passage, the agent read a fact that is not there, and the run must
+    show that. A normal question still needs one citation.
+    """
+    if error or not text.strip():
+        return error
+    if expect_absent:
+        if citations:
+            return "The answer cites a passage for a fact that is not in the documents."
+        return None
+    if has_scopes and not citations:
+        return "The answer has no citation."
+    return None
+
+
 def stop_key(run_id: uuid.UUID) -> str:
     return f"eval:stop:{run_id}"
 
@@ -201,10 +226,15 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                 ):
                     pass
 
-                # An agent with documents must cite them, or the answer is not useful.
-                if outcome.text.strip() and not outcome.error:
-                    if scopes and not outcome.citations:
-                        outcome.error = "The answer has no citation."
+                # An agent with documents must cite them, or the answer is not
+                # useful. An absent-fact question is the other way round.
+                outcome.error = answer_error(
+                    expect_absent=question.expect_absent,
+                    text=outcome.text,
+                    citations=outcome.citations,
+                    has_scopes=bool(scopes),
+                    error=outcome.error,
+                )
 
                 stored = await db.get(Run, history_run_id)
                 if stored is not None:
@@ -212,6 +242,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     stored.error = outcome.error
                     stored.prompt_tokens = outcome.prompt_tokens
                     stored.completion_tokens = outcome.completion_tokens
+                    stored.embedding_tokens = outcome.embedding_tokens
                     stored.finished_at = datetime.now(UTC)
                     # The token report counts every run, evaluations included.
                     await usage.record(
@@ -221,6 +252,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                         run_id=history_run_id,
                         prompt_tokens=outcome.prompt_tokens,
                         completion_tokens=outcome.completion_tokens,
+                        embedding_tokens=outcome.embedding_tokens,
                     )
                     await db.commit()
         except Exception as exc:  # one bad question must not stop the run

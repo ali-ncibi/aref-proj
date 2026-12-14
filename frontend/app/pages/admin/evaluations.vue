@@ -7,6 +7,7 @@ type EvalRun = components['schemas']['EvalRunOut']
 type EvalResult = components['schemas']['EvalResultOut']
 type RunPage = components['schemas']['EvalRunPage']
 type ResultPage = components['schemas']['EvalResultPage']
+type DocumentRow = { id: string; title: string }
 
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
@@ -21,6 +22,7 @@ const tab = ref<'run' | 'history'>('run')
 const loading = ref(true)
 
 const questions = ref<EvalQuestion[]>([])
+const documents = ref<DocumentRow[]>([])
 const newQuestion = ref('')
 const editingId = ref('')
 const editingText = ref('')
@@ -39,10 +41,15 @@ const histResults = ref<EvalResult[]>([])
 const histResultTotal = ref(0)
 const histResultPage = ref(0)
 
-const PAGE_RUNS = 10
-const PAGE_RESULTS = 50
+const PAGE_RUNS = useRuntimeConfig().public.pageSize
+const PAGE_RESULTS = useRuntimeConfig().public.pageSize
+const POLL_MS = useRuntimeConfig().public.pollInterval
 
 const agentItems = computed(() => agents.value.map((agent) => ({ label: agent.name, value: agent.id })))
+const documentItems = computed(() => [
+  { label: 'No expected document', value: '' },
+  ...documents.value.map((doc) => ({ label: doc.title, value: doc.id })),
+])
 const selectedCount = computed(() => questions.value.filter((q) => q.selected).length)
 const running = computed(() => currentRun.value?.status === 'running')
 const progress = computed(() => {
@@ -80,6 +87,7 @@ async function load() {
   loading.value = true
   try {
     agents.value = await api<AgentOut[]>('/admin/agents')
+    documents.value = await api<DocumentRow[]>('/admin/documents')
     const wanted = String(route.query.agent ?? '')
     const known = agents.value.some((agent) => agent.id === wanted)
     if (!agentId.value && agents.value.length) {
@@ -183,6 +191,18 @@ async function toggleQuestion(question: EvalQuestion, selected: boolean) {
   await patchQuestion(question, { selected })
 }
 
+async function setExpected(question: EvalQuestion, value: string) {
+  await patchQuestion(question, { expected_document_id: value || null })
+}
+
+async function setAbsent(question: EvalQuestion, value: boolean) {
+  await patchQuestion(question, { expect_absent: value })
+}
+
+function documentTitle(id: string | null | undefined) {
+  return documents.value.find((doc) => doc.id === id)?.title ?? ''
+}
+
 async function patchQuestion(question: EvalQuestion, body: Record<string, unknown>) {
   try {
     const saved = await api<EvalQuestion>(`/admin/evaluations/questions/${question.id}`, {
@@ -233,8 +253,12 @@ function download(name: string, rows: string[][]) {
 function downloadQuestions() {
   const agent = agents.value.find((item) => item.id === agentId.value)
   download(`questions-${agent?.name ?? 'agent'}-${lang.value}.csv`, [
-    ['Question'],
-    ...questions.value.map((question) => [question.text]),
+    ['Question', 'Expected document', 'Fact absent'],
+    ...questions.value.map((question) => [
+      question.text,
+      documentTitle(question.expected_document_id),
+      question.expect_absent ? 'yes' : 'no',
+    ]),
   ])
 }
 
@@ -281,7 +305,7 @@ async function startRun() {
 
 function startPolling() {
   stopPolling()
-  timer = setInterval(poll, 1500)
+  timer = setInterval(poll, POLL_MS)
 }
 
 function stopPolling() {
@@ -363,6 +387,9 @@ onUnmounted(stopPolling)
       <UDashboardNavbar title="Evaluation">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UColorModeButton size="xs" />
         </template>
       </UDashboardNavbar>
     </template>
@@ -532,24 +559,40 @@ onUnmounted(stopPolling)
                     @update:model-value="(value: boolean | 'indeterminate') => toggleQuestion(question, value === true)"
                   />
                   <span class="mt-0.5 text-xs text-muted">{{ index + 1 }}.</span>
-                  <UInput
-                    v-if="editingId === question.id"
-                    v-model="editingText"
-                    size="sm"
-                    class="flex-1"
-                    autofocus
-                    @blur="saveEdit(question)"
-                    @keyup.enter="saveEdit(question)"
-                    @keyup.esc="editingId = ''"
-                  />
-                  <button
-                    v-else
-                    type="button"
-                    class="flex-1 text-start text-sm hover:underline"
-                    @click="startEdit(question)"
-                  >
-                    {{ question.text }}
-                  </button>
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <UInput
+                      v-if="editingId === question.id"
+                      v-model="editingText"
+                      size="sm"
+                      class="w-full"
+                      autofocus
+                      @blur="saveEdit(question)"
+                      @keyup.enter="saveEdit(question)"
+                      @keyup.esc="editingId = ''"
+                    />
+                    <button
+                      v-else
+                      type="button"
+                      class="w-full text-start text-sm hover:underline"
+                      @click="startEdit(question)"
+                    >
+                      {{ question.text }}
+                    </button>
+                    <USelect
+                      :model-value="question.expected_document_id ?? ''"
+                      :items="documentItems"
+                      size="xs"
+                      class="w-64"
+                      placeholder="Expected document"
+                      @update:model-value="(value) => setExpected(question, String(value ?? ''))"
+                    />
+                    <UCheckbox
+                      :model-value="question.expect_absent"
+                      label="Fact absent"
+                      size="sm"
+                      @update:model-value="(value) => setAbsent(question, Boolean(value))"
+                    />
+                  </div>
                   <div class="flex shrink-0 gap-1">
                     <UButton
                       icon="i-lucide-pencil"

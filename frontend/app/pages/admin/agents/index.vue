@@ -7,15 +7,25 @@ type AgentDetail = components['schemas']['AgentDetail']
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const api = useApi()
+const toast = useToast()
 const agents = ref<AgentOut[]>([])
 const loading = ref(true)
 const modal = reactive({ open: false, name: '', description: '' })
+const deleteModal = reactive({ open: false, agent: null as AgentOut | null })
+const deleting = ref(false)
 
 const columns = [
   { accessorKey: 'name', header: 'Name' },
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'updated_at', header: 'Updated' },
+  { id: 'actions', header: '' },
 ]
+
+function statusColor(status: string): 'success' | 'neutral' | 'warning' {
+  if (status === 'published') return 'success'
+  if (status === 'archived') return 'neutral'
+  return 'warning'
+}
 
 async function load() {
   loading.value = true
@@ -23,6 +33,40 @@ async function load() {
     agents.value = await api<AgentOut[]>('/admin/agents')
   } finally {
     loading.value = false
+  }
+}
+
+async function setStatus(agent: AgentOut, action: 'archive' | 'restore') {
+  try {
+    await api(`/admin/agents/${agent.id}/${action}`, { method: 'POST' })
+    await load()
+    toast.add({
+      title: action === 'archive' ? 'Agent archived' : 'Agent restored',
+      color: 'success',
+    })
+  } catch {
+    toast.add({ title: 'Could not change the agent status', color: 'error' })
+  }
+}
+
+function askDelete(agent: AgentOut) {
+  deleteModal.agent = agent
+  deleteModal.open = true
+}
+
+async function remove() {
+  if (!deleteModal.agent) return
+  deleting.value = true
+  try {
+    await api(`/admin/agents/${deleteModal.agent.id}`, { method: 'DELETE' })
+    deleteModal.open = false
+    deleteModal.agent = null
+    await load()
+    toast.add({ title: 'Agent deleted', color: 'success' })
+  } catch {
+    toast.add({ title: 'Could not delete the agent', color: 'error' })
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -49,7 +93,10 @@ onMounted(load)
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UButton icon="i-lucide-plus" label="New agent" @click="modal.open = true" />
+          <div class="flex items-center gap-2">
+            <UColorModeButton size="xs" />
+            <UButton icon="i-lucide-plus" label="New agent" @click="modal.open = true" />
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
@@ -76,11 +123,7 @@ onMounted(load)
             </NuxtLink>
           </template>
           <template #status-cell="{ row }">
-            <UBadge
-              :color="row.original.status === 'published' ? 'success' : 'warning'"
-              variant="subtle"
-              size="sm"
-            >
+            <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
               {{ row.original.status }}
             </UBadge>
           </template>
@@ -88,6 +131,36 @@ onMounted(load)
             <span class="text-xs text-muted">
               {{ new Date(row.original.updated_at).toLocaleString() }}
             </span>
+          </template>
+          <template #actions-cell="{ row }">
+            <div class="flex justify-end gap-1">
+              <UButton
+                v-if="row.original.status !== 'archived'"
+                icon="i-lucide-archive"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                aria-label="Archive"
+                @click="setStatus(row.original, 'archive')"
+              />
+              <UButton
+                v-else
+                icon="i-lucide-archive-restore"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                aria-label="Restore"
+                @click="setStatus(row.original, 'restore')"
+              />
+              <UButton
+                icon="i-lucide-trash-2"
+                size="xs"
+                color="error"
+                variant="ghost"
+                aria-label="Delete"
+                @click="askDelete(row.original)"
+              />
+            </div>
           </template>
         </UTable>
       </div>
@@ -109,6 +182,21 @@ onMounted(load)
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="modal.open = false" />
         <UButton label="Create" @click="create" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="deleteModal.open" title="Delete agent">
+    <template #body>
+      <p class="text-sm">
+        Delete <strong>{{ deleteModal.agent?.name }}</strong>? This removes its versions, runs
+        and conversations. You cannot undo this.
+      </p>
+    </template>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton color="neutral" variant="ghost" label="Cancel" @click="deleteModal.open = false" />
+        <UButton color="error" label="Delete" :loading="deleting" @click="remove" />
       </div>
     </template>
   </UModal>

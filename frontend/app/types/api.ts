@@ -135,10 +135,12 @@ export interface paths {
         get: operations["get_conversation_api_conversations__conversation_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Conversation */
+        delete: operations["delete_conversation_api_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename Conversation */
+        patch: operations["rename_conversation_api_conversations__conversation_id__patch"];
         trace?: never;
     };
     "/api/conversations/{conversation_id}/messages": {
@@ -152,6 +154,46 @@ export interface paths {
         put?: never;
         /** Send Message */
         post: operations["send_message_api_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Page
+         * @description Render one PDF page as an image and mark the cited passage on it.
+         */
+        get: operations["document_page_api_documents__document_id__page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{document_id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Text
+         * @description Read a Word, Excel, PowerPoint or text file for the source preview.
+         */
+        get: operations["document_text_api_documents__document_id__text_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -311,6 +353,40 @@ export interface paths {
         get: operations["agent_runs_api_admin_agents__agent_id__runs_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/agents/{agent_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Agent */
+        post: operations["archive_agent_api_admin_agents__agent_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/agents/{agent_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Agent */
+        post: operations["restore_agent_api_admin_agents__agent_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1562,6 +1638,8 @@ export interface components {
             snippet: string;
             /** Number */
             number?: number | null;
+            /** Boxes */
+            boxes?: components["schemas"]["PageHighlight"][];
         };
         /** ConnectorAppOut */
         ConnectorAppOut: {
@@ -1763,6 +1841,11 @@ export interface components {
              */
             updated_at: string;
         };
+        /** ConversationUpdate */
+        ConversationUpdate: {
+            /** Title */
+            title: string;
+        };
         /** ConversationViewFilters */
         ConversationViewFilters: {
             /** Admins */
@@ -1841,11 +1924,86 @@ export interface components {
             status: string;
             /** Error */
             error?: string | null;
+            progress?: components["schemas"]["DocumentProgress"] | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * DocumentPageOut
+         * @description One rendered PDF page and the boxes of the cited passage.
+         */
+        DocumentPageOut: {
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Page */
+            page: number;
+            /** Page Count */
+            page_count: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /**
+             * Has Text
+             * @default true
+             */
+            has_text: boolean;
+            /** Image */
+            image: string;
+            /** Highlights */
+            highlights?: components["schemas"]["PageHighlight"][];
+        };
+        /**
+         * DocumentProgress
+         * @description Where a running ingest is, so a long file does not look stuck.
+         */
+        DocumentProgress: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "reading" | "marking" | "indexing";
+            /** Page From */
+            page_from?: number | null;
+            /** Page */
+            page?: number | null;
+            /** Total Pages */
+            total_pages?: number | null;
+            /** Done */
+            done?: number | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Elapsed Seconds
+             * @default 0
+             */
+            elapsed_seconds: number;
+        };
+        /**
+         * DocumentTextOut
+         * @description The text of a Word, Excel, PowerPoint or plain text file.
+         */
+        DocumentTextOut: {
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
         };
         /** EvalFeedbackUpdate */
         EvalFeedbackUpdate: {
@@ -1875,6 +2033,13 @@ export interface components {
             lang: "en" | "fr";
             /** Text */
             text: string;
+            /** Expected Document Id */
+            expected_document_id?: string | null;
+            /**
+             * Expect Absent
+             * @default false
+             */
+            expect_absent: boolean;
         };
         /** EvalQuestionOut */
         EvalQuestionOut: {
@@ -1894,6 +2059,13 @@ export interface components {
             text: string;
             /** Selected */
             selected: boolean;
+            /** Expected Document Id */
+            expected_document_id?: string | null;
+            /**
+             * Expect Absent
+             * @default false
+             */
+            expect_absent: boolean;
             /**
              * Created At
              * Format: date-time
@@ -1906,6 +2078,10 @@ export interface components {
             text?: string | null;
             /** Selected */
             selected?: boolean | null;
+            /** Expected Document Id */
+            expected_document_id?: string | null;
+            /** Expect Absent */
+            expect_absent?: boolean | null;
         };
         /** EvalResultOut */
         EvalResultOut: {
@@ -2350,6 +2526,20 @@ export interface components {
             /** Grants */
             grants: components["schemas"]["GrantSummary"][];
         };
+        /**
+         * PageHighlight
+         * @description One marked part of a page, in page points with the origin at the top left.
+         */
+        PageHighlight: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+        };
         /** PlaygroundRequest */
         PlaygroundRequest: {
             /** Message */
@@ -2386,6 +2576,10 @@ export interface components {
             api_key?: string | null;
             /** Embedding Dim */
             embedding_dim?: number | null;
+            /** Input Price */
+            input_price?: number | null;
+            /** Output Price */
+            output_price?: number | null;
             /**
              * Is Default
              * @default true
@@ -2413,6 +2607,10 @@ export interface components {
             model: string;
             /** Embedding Dim */
             embedding_dim?: number | null;
+            /** Input Price */
+            input_price?: number | null;
+            /** Output Price */
+            output_price?: number | null;
             /** Is Default */
             is_default: boolean;
             /**
@@ -2437,6 +2635,10 @@ export interface components {
             api_key?: string | null;
             /** Embedding Dim */
             embedding_dim?: number | null;
+            /** Input Price */
+            input_price?: number | null;
+            /** Output Price */
+            output_price?: number | null;
             /** Is Default */
             is_default?: boolean | null;
             /** Extra */
@@ -2477,6 +2679,11 @@ export interface components {
             prompt_tokens: number;
             /** Completion Tokens */
             completion_tokens: number;
+            /**
+             * Embedding Tokens
+             * @default 0
+             */
+            embedding_tokens: number;
             /** Latency Ms */
             latency_ms: number;
             /**
@@ -2533,6 +2740,11 @@ export interface components {
             prompt_tokens: number;
             /** Completion Tokens */
             completion_tokens: number;
+            /**
+             * Embedding Tokens
+             * @default 0
+             */
+            embedding_tokens: number;
             /** Total Tokens */
             total_tokens: number;
         };
@@ -2544,6 +2756,11 @@ export interface components {
             total_runs: number;
             /** Total Tokens */
             total_tokens: number;
+            /**
+             * Embedding Tokens
+             * @default 0
+             */
+            embedding_tokens: number;
             /** Total Cost Usd */
             total_cost_usd?: number | null;
             /** By Agent */
@@ -2863,6 +3080,70 @@ export interface operations {
             };
         };
     };
+    delete_conversation_api_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_conversation_api_conversations__conversation_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_message_api_conversations__conversation_id__messages_post: {
         parameters: {
             query?: never;
@@ -2885,6 +3166,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_page_api_documents__document_id__page_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                text?: string;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    document_text_api_documents__document_id__text_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTextOut"];
                 };
             };
             /** @description Validation Error */
@@ -3245,6 +3591,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_agent_api_admin_agents__agent_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_agent_api_admin_agents__agent_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDetail"];
                 };
             };
             /** @description Validation Error */

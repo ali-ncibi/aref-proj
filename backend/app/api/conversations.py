@@ -13,6 +13,7 @@ from app.schemas import (
     ConversationCreate,
     ConversationDetail,
     ConversationOut,
+    ConversationUpdate,
     SendMessageRequest,
 )
 from app.services import quota
@@ -44,7 +45,7 @@ async def create_conversation(
             detail={"code": "no_grant", "message": "You have no access to this agent."},
         )
     agent = await db.get(Agent, body.agent_id)
-    if agent is None or agent.published_version_id is None:
+    if agent is None or agent.status != "published" or agent.published_version_id is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "not_published", "message": "This agent is not published."},
@@ -72,6 +73,29 @@ async def list_conversations(user: CurrentUser, db: DbSession) -> list[Conversat
         )
     ).all()
     return [ConversationOut.model_validate(row) for row in rows]
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+async def rename_conversation(
+    conversation_id: uuid.UUID,
+    body: ConversationUpdate,
+    user: CurrentUser,
+    db: DbSession,
+) -> ConversationOut:
+    conversation = await _own_conversation(db, conversation_id, user.id)
+    conversation.title = body.title.strip() or conversation.title
+    await db.commit()
+    await db.refresh(conversation)
+    return ConversationOut.model_validate(conversation)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(
+    conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
+) -> None:
+    conversation = await _own_conversation(db, conversation_id, user.id)
+    await db.delete(conversation)
+    await db.commit()
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
@@ -116,6 +140,12 @@ async def send_message(
                 "code": "stale_conversation",
                 "message": "This agent version no longer exists.",
             },
+        )
+
+    if agent.status != "published":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "agent_archived", "message": "This agent is archived."},
         )
 
     grant = await resolve_grant(db, user.id, agent.id)

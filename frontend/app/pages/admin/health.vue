@@ -7,7 +7,8 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const api = useApi()
 
-const REFRESH_MS = 30_000
+// The worker writes its heartbeat this often, so a faster refresh shows nothing new.
+const REFRESH_MS = useRuntimeConfig().public.workerHealthInterval * 1000
 
 const health = ref<Health | null>(null)
 const loading = ref(true)
@@ -45,6 +46,9 @@ onUnmounted(() => {
       <UDashboardNavbar title="Health">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UColorModeButton size="xs" />
         </template>
       </UDashboardNavbar>
     </template>

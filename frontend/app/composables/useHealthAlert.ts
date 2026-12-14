@@ -9,6 +9,8 @@ type Health = components['schemas']['AdminHealthOut']
 export function useHealthAlert() {
   const api = useApi()
   const toast = useToast()
+  // Two missed heartbeats say that the worker stopped.
+  const alertMs = useRuntimeConfig().public.workerHealthInterval * 2000
   const health = ref<Health | null>(null)
   const apiDown = ref(false)
   const down = computed(() =>
@@ -57,7 +59,7 @@ export function useHealthAlert() {
 
   onMounted(() => {
     void check()
-    timer = setInterval(check, 60_000)
+    timer = setInterval(check, alertMs)
   })
 
   onUnmounted(() => {

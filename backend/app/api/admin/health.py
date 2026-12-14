@@ -7,18 +7,38 @@ import time
 from fastapi import APIRouter
 from sqlalchemy import text
 
+from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.schemas import AdminHealthOut, HealthCheck
 from app.workers.queue import WORKER_HEALTH_KEY, get_pool
 
 router = APIRouter()
 
-# The worker sets the key with a TTL just above its 30 second interval.
-WORKER_INTERVAL_SECONDS = 31
-
+# The worker sets the key with a TTL just above its interval, so the age is read
+# from the TTL: WORKER_HEALTH_INTERVAL + 1 outside, minus the TTL left inside.
+WORKER_INTERVAL_SECONDS = settings.worker_health_interval + 1
 
 def _elapsed_ms(start: float) -> int:
     return int((time.monotonic() - start) * 1000)
+
+
+def queue_state(queued: int, wait: int) -> tuple[bool, str]:
+    """Say how many jobs wait and how long the oldest one waits.
+
+    A job that waits more than ``stuck_job_seconds`` is not moving, so the check
+    fails and the health page does not show a stuck queue as healthy.
+    """
+    if not queued:
+        return True, "No job in the queue."
+    if wait < 60:
+        detail = f"{queued} job(s) in the queue."
+    elif wait < 3600:
+        detail = f"{queued} job(s) in the queue, oldest waited {wait // 60} minute(s)."
+    else:
+        detail = f"{queued} job(s) in the queue, oldest waited {wait // 3600} hour(s)."
+    if wait <= settings.stuck_job_seconds:
+        return True, detail
+    return False, f"{detail} The queue is stuck."
 
 
 @router.get("/health", response_model=AdminHealthOut)
@@ -44,11 +64,15 @@ async def system_health(admin: AdminUser, db: DbSession) -> AdminHealthOut:
         redis = await get_pool()
         await redis.ping()
         queued = await redis.zcard("arq:queue")
+        oldest = await redis.zrange("arq:queue", 0, 0, withscores=True)
+        # The score is the enqueue time in milliseconds.
+        wait = int((time.time() * 1000 - oldest[0][1]) / 1000) if oldest else 0
+        ok, detail = queue_state(queued, wait)
         checks.append(
             HealthCheck(
                 name="Redis",
-                ok=True,
-                detail=f"{queued} job(s) in the queue.",
+                ok=ok,
+                detail=detail,
                 latency_ms=_elapsed_ms(start),
             )
         )

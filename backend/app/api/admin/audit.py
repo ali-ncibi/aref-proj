@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, time
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import AuditEvent, ConversationView
 from app.schemas import (
@@ -26,7 +27,7 @@ async def list_conversation_views(
     agent_name: str | None = None,
     since: date | None = None,
     until: date | None = None,
-    limit: int = 50,
+    limit: int = settings.page_size,
     offset: int = 0,
 ) -> ConversationViewPage:
     conditions = []
@@ -45,7 +46,7 @@ async def list_conversation_views(
             <= datetime.combine(until, time.max, tzinfo=UTC)
         )
 
-    limit = min(max(limit, 1), 200)
+    limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
     total = (
         await db.scalar(
@@ -71,9 +72,9 @@ async def list_conversation_views(
 
 @router.get("/audit/actions", response_model=AuditEventPage)
 async def list_audit_events(
-    admin: AdminUser, db: DbSession, limit: int = 50, offset: int = 0
+    admin: AdminUser, db: DbSession, limit: int = settings.page_size, offset: int = 0
 ) -> AuditEventPage:
-    limit = min(max(limit, 1), 200)
+    limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
     total = (
         await db.scalar(select(func.count()).select_from(AuditEvent))

@@ -29,6 +29,7 @@ async function submit() {
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-6">
+    <UColorModeButton class="fixed end-4 top-4" size="sm" />
     <UCard class="w-full max-w-sm">
       <template #header>
         <div class="flex items-center gap-2">

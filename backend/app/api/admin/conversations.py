@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import Agent, Conversation, ConversationView, Message, User
 from app.schemas import (
@@ -41,7 +42,7 @@ async def list_conversations(
     user_id: uuid.UUID | None = None,
     since: date | None = None,
     until: date | None = None,
-    limit: int = 50,
+    limit: int = settings.page_size,
     offset: int = 0,
 ) -> AdminConversationPage:
     conditions = []
@@ -58,7 +59,7 @@ async def list_conversations(
             Conversation.created_at <= datetime.combine(until, time.max, tzinfo=UTC)
         )
 
-    limit = min(max(limit, 1), 200)
+    limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
     visible = [Agent.private_conversations.is_(False), *conditions]
     total = (

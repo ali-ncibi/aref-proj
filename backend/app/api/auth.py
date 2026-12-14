@@ -24,9 +24,9 @@ from app.schemas import GrantSummary, LoginRequest, MeOut, UserOut
 from app.services.grants import resolve_all
 
 router = APIRouter(tags=["session"])
-STATE_COOKIE = "aref_oidc_state"
+STATE_COOKIE = settings.oidc_state_cookie
 # A readable hint so the UI can skip /me when nobody is signed in. Not a credential.
-SIGNED_IN_COOKIE = "aref_signed_in"
+SIGNED_IN_COOKIE = settings.signed_in_cookie
 
 
 async def me_payload(db: AsyncSession, user: User) -> MeOut:
@@ -122,7 +122,9 @@ async def oidc_login() -> RedirectResponse:
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     )
-    state = create_state_token({"v": verifier, "n": str(uuid.uuid4())}, ttl_seconds=600)
+    state = create_state_token(
+        {"v": verifier, "n": str(uuid.uuid4())}, ttl_seconds=settings.oidc_state_ttl
+    )
     params = {
         "response_type": "code",
         "client_id": settings.oidc_client_id,
@@ -136,7 +138,14 @@ async def oidc_login() -> RedirectResponse:
         f"{key}={httpx.QueryParams({key: value})[key]}" for key, value in params.items()
     )
     redirect = RedirectResponse(f"{doc['authorization_endpoint']}?{query}")
-    redirect.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax", path="/")
+    redirect.set_cookie(
+        STATE_COOKIE,
+        state,
+        max_age=settings.oidc_state_ttl,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
     return redirect
 
 

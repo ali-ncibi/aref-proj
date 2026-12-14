@@ -20,9 +20,12 @@ from langgraph.errors import GraphRecursionError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.graph import get_graph
+from app.agents.language import detect_language, language_rule
 from app.agents.registry import build_tools
 from app.agents.tools.base import SYSTEM_DEFAULT, ToolContext
+from app.core.config import settings
 from app.db.models import AgentVersion, RunStep
+from app.llm.embeddings import embed_texts
 from app.llm.gateway import LLMGateway, ProviderNotConfigured
 
 log = logging.getLogger(__name__)
@@ -35,6 +38,7 @@ class RunOutcome:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    embedding_tokens: int = 0
     error: str | None = None
     error_code: str = "run_failed"
 
@@ -56,6 +60,32 @@ def _text_of(content: Any) -> str:
 def _usage(message: Any) -> tuple[int, int]:
     meta = getattr(message, "usage_metadata", None) or {}
     return int(meta.get("input_tokens") or 0), int(meta.get("output_tokens") or 0)
+
+
+# A source number has at most the digits of CITATION_MAX_NUMBER (999 by default).
+CITATION_DIGITS = rf"\d{{1,{len(str(settings.citation_max_number))}}}"
+CITATION_GROUP = re.compile(
+    rf"\[\s*({CITATION_DIGITS}(?:\s*[,;]\s*{CITATION_DIGITS})*)\s*\]"
+)
+
+
+def cited_numbers(text: str) -> set[int]:
+    """Read [1], [1, 2] and [1;2] the same way."""
+    numbers: set[int] = set()
+    for group in CITATION_GROUP.findall(text):
+        numbers.update(int(number) for number in re.findall(CITATION_DIGITS, group))
+    return numbers
+
+
+def prompt_for(prompt: str | None, question: str) -> str:
+    """Add the language rule last.
+
+    The last line is what the model reads just before it writes, so the
+    language rule stays at the end.
+    """
+    base = (prompt or SYSTEM_DEFAULT).strip()
+    language = language_rule(detect_language(question))
+    return f"{base}\n\n{language}"
 
 
 class AgentRunner:
@@ -128,7 +158,7 @@ class AgentRunner:
             agent_id=agent_id,
             scopes=scopes,
             session_factory=self.session_factory,
-            embed=self._embedder(),
+            embed=self._embedder(outcome),
         )
 
         async with self.session_factory() as db:
@@ -146,7 +176,7 @@ class AgentRunner:
             "configurable": {
                 "thread_id": str(thread_id),
                 "model": model,
-                "system_prompt": version.prompt or SYSTEM_DEFAULT,
+                "system_prompt": prompt_for(version.prompt, text),
                 "tool_map": tools,
             },
             # Each loop is an agent step plus a tools step.
@@ -230,7 +260,7 @@ class AgentRunner:
                             )
 
             # Cite only the passages the answer refers to by number.
-            used = {int(number) for number in re.findall(r"\[(\d{1,3})\]", outcome.text)}
+            used = cited_numbers(outcome.text)
             picked: list[dict[str, Any]] = []
             seen: set[tuple[str, Any]] = set()
             for item in ctx.candidates:
@@ -247,6 +277,7 @@ class AgentRunner:
                         "page": item["page"],
                         "snippet": item["snippet"],
                         "number": item["index"],
+                        "boxes": item.get("boxes") or [],
                     }
                 )
             outcome.citations = picked
@@ -273,10 +304,12 @@ class AgentRunner:
                 outcome.prompt_tokens + outcome.completion_tokens,
             )
 
-    def _embedder(self):
+    def _embedder(self, outcome: RunOutcome):
         async def embed(text: str) -> list[float]:
-            embeddings = await self.gateway.embeddings()
-            return await embeddings.aembed_query(text)
+            provider = await self.gateway.provider("embedding")
+            result = await embed_texts(provider, [text])
+            outcome.embedding_tokens += result.tokens
+            return result.vectors[0]
 
         return embed
 

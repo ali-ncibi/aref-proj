@@ -5,10 +5,10 @@
 	handle /api/* {
 		reverse_proxy api:8000 {
 			flush_interval -1
-			transport http {
-				read_timeout 600s
-				write_timeout 600s
-			}
+							transport http {
+					read_timeout {$STREAM_TIMEOUT:600s}
+					write_timeout {$STREAM_TIMEOUT:600s}
+				}
 		}
 	}
 

@@ -49,6 +49,9 @@ onMounted(load)
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template #right>
+          <UColorModeButton size="xs" />
+        </template>
       </UDashboardNavbar>
     </template>
 

@@ -8,6 +8,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const api = useApi()
 const toast = useToast()
+const { user: me } = useSession()
 const users = ref<UserOut[]>([])
 const groups = ref<GroupOut[]>([])
 const loading = ref(true)
@@ -16,12 +17,25 @@ const userModal = reactive({ open: false, email: '', name: '', password: '', rol
 const groupModal = reactive({ open: false, name: '', description: '' })
 const memberModal = reactive({ open: false, group: null as GroupOut | null, selected: [] as string[] })
 
+const confirm = reactive({
+  open: false,
+  action: 'ban' as 'ban' | 'delete',
+  user: null as UserOut | null,
+})
+const busy = ref(false)
+
 const userColumns = [
   { accessorKey: 'email', header: 'Email' },
   { accessorKey: 'name', header: 'Name' },
   { accessorKey: 'role', header: 'Role' },
-  { accessorKey: 'is_active', header: 'Active' },
+  { accessorKey: 'is_active', header: 'Status' },
+  { id: 'actions', header: '' },
 ]
+
+const confirmTitle = computed(() => {
+  if (confirm.action === 'delete') return 'Delete user'
+  return confirm.user?.is_active ? 'Ban user' : 'Unban user'
+})
 const groupColumns = [
   { accessorKey: 'name', header: 'Group' },
   { accessorKey: 'description', header: 'Description' },
@@ -64,9 +78,36 @@ async function createUser() {
   }
 }
 
-async function toggleActive(user: UserOut) {
-  await api(`/admin/users/${user.id}`, { method: 'PATCH', body: { is_active: !user.is_active } })
-  await load()
+function ask(user: UserOut, action: 'ban' | 'delete') {
+  confirm.user = user
+  confirm.action = action
+  confirm.open = true
+}
+
+async function run() {
+  if (!confirm.user) return
+  const target = confirm.user
+  busy.value = true
+  try {
+    if (confirm.action === 'delete') {
+      await api(`/admin/users/${target.id}`, { method: 'DELETE' })
+    } else {
+      await api(`/admin/users/${target.id}`, {
+        method: 'PATCH',
+        body: { is_active: !target.is_active },
+      })
+    }
+    const done =
+      confirm.action === 'delete' ? 'User deleted' : target.is_active ? 'User banned' : 'User unbanned'
+    confirm.open = false
+    confirm.user = null
+    await load()
+    toast.add({ title: done, color: 'success' })
+  } catch {
+    toast.add({ title: 'Could not update the user', color: 'error' })
+  } finally {
+    busy.value = false
+  }
 }
 
 async function createGroup() {
@@ -108,7 +149,8 @@ onMounted(load)
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <div class="flex gap-2">
+          <div class="flex items-center gap-2">
+            <UColorModeButton size="xs" />
             <UButton
               icon="i-lucide-user-plus"
               label="New user"
@@ -147,11 +189,33 @@ onMounted(load)
                 </UBadge>
               </template>
               <template #is_active-cell="{ row }">
-                <USwitch
-                  :model-value="row.original.is_active"
+                <UBadge
+                  :color="row.original.is_active ? 'success' : 'error'"
+                  variant="subtle"
                   size="sm"
-                  @update:model-value="toggleActive(row.original)"
-                />
+                >
+                  {{ row.original.is_active ? 'active' : 'banned' }}
+                </UBadge>
+              </template>
+              <template #actions-cell="{ row }">
+                <div v-if="row.original.id !== me?.id" class="flex justify-end gap-1">
+                  <UButton
+                    :icon="row.original.is_active ? 'i-lucide-ban' : 'i-lucide-circle-check'"
+                    :color="row.original.is_active ? 'warning' : 'success'"
+                    variant="ghost"
+                    size="xs"
+                    :aria-label="row.original.is_active ? 'Ban' : 'Unban'"
+                    @click="ask(row.original, 'ban')"
+                  />
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    color="error"
+                    variant="ghost"
+                    size="xs"
+                    aria-label="Delete"
+                    @click="ask(row.original, 'delete')"
+                  />
+                </div>
               </template>
             </UTable>
           </section>
@@ -225,6 +289,33 @@ onMounted(load)
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="ghost" label="Cancel" @click="groupModal.open = false" />
         <UButton label="Create" @click="createGroup" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="confirm.open" :title="confirmTitle">
+    <template #body>
+      <p v-if="confirm.action === 'delete'" class="text-sm">
+        Delete <strong>{{ confirm.user?.email }}</strong>? This removes their conversations and
+        grants. You cannot undo this.
+      </p>
+      <p v-else-if="confirm.user?.is_active" class="text-sm">
+        Ban <strong>{{ confirm.user?.email }}</strong>? They cannot sign in or use the app until
+        you unban them.
+      </p>
+      <p v-else class="text-sm">
+        Unban <strong>{{ confirm.user?.email }}</strong>? They can sign in and use the app again.
+      </p>
+    </template>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton color="neutral" variant="ghost" label="Cancel" @click="confirm.open = false" />
+        <UButton
+          :color="confirm.action === 'delete' ? 'error' : confirm.user?.is_active ? 'warning' : 'primary'"
+          :label="confirm.action === 'delete' ? 'Delete' : confirm.user?.is_active ? 'Ban' : 'Unban'"
+          :loading="busy"
+          @click="run"
+        />
       </div>
     </template>
   </UModal>

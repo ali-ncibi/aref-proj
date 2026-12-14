@@ -12,8 +12,14 @@ x-backend: &backend
 
 services:
   postgres:
-    image: pgvector/pgvector:1.0.0-pg17
+    # Postgres 17 + pgvector 1.0.0 + pg_textsearch (BM25, PostgreSQL License).
+    build:
+      context: .
+      dockerfile: deploy/postgres/Dockerfile
+    image: aref-postgres-bm25:17
     restart: unless-stopped
+    # pg_textsearch must be preloaded, or CREATE EXTENSION fails.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_textsearch"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-aref}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aref}
@@ -106,13 +112,26 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       REDIS_URL: redis://redis:6379/0
-      S3_ENDPOINT: http://s3:8333
+      S3_ENDPOINT: http://s3:8333’
     stop_grace_period: 60s
 
   ui:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      # The values come from the root .env, and only this build gets them.
+      args:
+        UI_ENV: |
+          DEFAULT_MODEL=${DEFAULT_MODEL}
+          DEFAULT_TEMPERATURE=${DEFAULT_TEMPERATURE}
+          MAX_OUTPUT_TOKENS=${MAX_OUTPUT_TOKENS}
+          DEFAULT_STEP_CAP=${DEFAULT_STEP_CAP}
+          CITATION_MAX_NUMBER=${CITATION_MAX_NUMBER}
+          SIGNED_IN_COOKIE=${SIGNED_IN_COOKIE}
+          PAGE_SIZE=${PAGE_SIZE}
+          WORKER_HEALTH_INTERVAL=${WORKER_HEALTH_INTERVAL}
+          POLL_INTERVAL=${POLL_INTERVAL}
+          INGEST_POLL_INTERVAL=${INGEST_POLL_INTERVAL}
     restart: unless-stopped
     depends_on:
       api:
@@ -126,6 +145,7 @@ services:
       - "443:443"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+      STREAM_TIMEOUT: ${STREAM_TIMEOUT:-600s}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data

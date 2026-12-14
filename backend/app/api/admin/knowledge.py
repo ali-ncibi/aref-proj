@@ -18,6 +18,7 @@ from app.schemas import (
     KnowledgeBaseOut,
     ReindexOut,
 )
+from app.services.ingest_progress import read_many, to_progress
 from app.services.ingestion import queue_reindex
 from app.services.storage import Storage, document_key
 from app.workers.queue import enqueue_ingest
@@ -129,7 +130,17 @@ async def list_documents(
     if knowledge_base_id:
         stmt = stmt.where(Document.knowledge_base_id == knowledge_base_id)
     rows = (await db.scalars(stmt)).all()
-    return [DocumentOut.model_validate(row) for row in rows]
+    pending = [row.id for row in rows if row.status == "pending"]
+    # One Redis read for every waiting file, so the list shows motion.
+    states = await read_many(pending)
+    out: list[DocumentOut] = []
+    for row in rows:
+        item = DocumentOut.model_validate(row)
+        raw = states.get(str(row.id))
+        if raw is not None:
+            item.progress = to_progress(raw, row.updated_at)
+        out.append(item)
+    return out
 
 
 @router.post("/knowledge-bases/{kb_id}/documents", response_model=DocumentOut, status_code=201)

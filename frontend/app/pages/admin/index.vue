@@ -23,7 +23,9 @@ const {
 } = useUsageReport({ includeEvaluations, conversationLimit: 5 })
 
 const tokensNote = computed(() =>
-  includeEvaluations.value ? 'Evaluation runs included' : 'Evaluation runs left out',
+  includeEvaluations.value
+    ? 'Evaluation runs included; includes embeddings'
+    : 'Evaluation runs left out; includes embeddings',
 )
 
 const maxAgentRuns = computed(() => Math.max(1, ...agentRows.value.map((row) => row.runs)))
@@ -44,6 +46,9 @@ function formatDate(value: string) {
       <UDashboardNavbar title="Overview">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UColorModeButton size="xs" />
         </template>
       </UDashboardNavbar>
     </template>

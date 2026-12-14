@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
-from app.db.models import Agent, EvalQuestion, EvalResult, EvalRun
+from app.db.models import Agent, Document, EvalQuestion, EvalResult, EvalRun
 from app.schemas import (
     EvalFeedbackUpdate,
     EvalQuestionCreate,
@@ -24,8 +24,6 @@ from app.services.evaluations import recover_stale_runs, stop_key
 from app.workers.queue import enqueue_evaluation, get_pool
 
 router = APIRouter(prefix="/evaluations")
-
-MAX_PAGE = 100
 
 
 async def _agent_or_404(db, agent_id: uuid.UUID) -> Agent:
@@ -62,13 +60,30 @@ async def list_questions(
     return [EvalQuestionOut.model_validate(row) for row in rows]
 
 
+async def _document_or_400(db, document_id: uuid.UUID | None) -> None:
+    """A missing document would make recall impossible to score."""
+    if document_id is None:
+        return
+    if await db.get(Document, document_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "unknown_document", "message": "This document does not exist."},
+        )
+
+
 @router.post("/questions", response_model=EvalQuestionOut, status_code=201)
 async def create_question(
     body: EvalQuestionCreate, admin: AdminUser, db: DbSession
 ) -> EvalQuestionOut:
     await _agent_or_404(db, body.agent_id)
+    await _document_or_400(db, body.expected_document_id)
     question = EvalQuestion(
-        agent_id=body.agent_id, lang=body.lang, text=body.text.strip(), selected=True
+        agent_id=body.agent_id,
+        lang=body.lang,
+        text=body.text.strip(),
+        selected=True,
+        expected_document_id=body.expected_document_id,
+        expect_absent=body.expect_absent,
     )
     db.add(question)
     await db.commit()
@@ -90,6 +105,12 @@ async def update_question(
         question.text = body.text.strip()
     if body.selected is not None:
         question.selected = body.selected
+    # An explicit null clears the document, so check which fields were sent.
+    if "expected_document_id" in body.model_fields_set:
+        await _document_or_400(db, body.expected_document_id)
+        question.expected_document_id = body.expected_document_id
+    if body.expect_absent is not None:
+        question.expect_absent = body.expect_absent
     await db.commit()
     await db.refresh(question)
     return EvalQuestionOut.model_validate(question)
@@ -127,10 +148,10 @@ async def list_runs(
     agent_id: uuid.UUID,
     admin: AdminUser,
     db: DbSession,
-    limit: int = 10,
+    limit: int = settings.page_size,
     offset: int = 0,
 ) -> EvalRunPage:
-    limit = max(1, min(limit, MAX_PAGE))
+    limit = min(max(limit, 1), settings.page_size)
     offset = max(0, offset)
     await recover_stale_runs(await get_pool(), agent_id)
     total = (
@@ -230,11 +251,11 @@ async def list_results(
     run_id: uuid.UUID,
     admin: AdminUser,
     db: DbSession,
-    limit: int = 50,
+    limit: int = settings.page_size,
     offset: int = 0,
 ) -> EvalResultPage:
     await _run_or_404(db, run_id)
-    limit = max(1, min(limit, MAX_PAGE))
+    limit = min(max(limit, 1), settings.page_size)
     offset = max(0, offset)
     total = (
         await db.scalar(

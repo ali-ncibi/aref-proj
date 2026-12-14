@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api import agents, auth, connectors, conversations, documents, usage
 from app.api.admin import router as admin_router
+from app.core.config import settings
 from app.schemas import HealthOut
 
 router = APIRouter(prefix="/api")
@@ -16,4 +17,4 @@ router.include_router(admin_router)
 
 @router.get("/health", response_model=HealthOut, tags=["ops"])
 async def health() -> HealthOut:
-    return HealthOut(status="ok", version="0.1.0")
+    return HealthOut(status="ok", version=settings.app_version)

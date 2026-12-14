@@ -4,6 +4,7 @@ type DocumentOut = components['schemas']['DocumentOut']
 
 export function useIngestionStatus() {
   const api = useApi()
+  const pollMs = useRuntimeConfig().public.ingestPollInterval
   const documents = ref<DocumentOut[]>([])
   const loading = ref(false)
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -26,7 +27,7 @@ export function useIngestionStatus() {
     timer = setTimeout(async () => {
       if (pending.value) await refresh()
       schedule()
-    }, 4000)
+    }, pollMs)
   }
 
   function start() {

@@ -223,7 +223,10 @@ onMounted(load)
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UButton icon="i-lucide-plus" label="Add MCP server" @click="openCreate" />
+          <div class="flex items-center gap-2">
+            <UColorModeButton size="xs" />
+            <UButton icon="i-lucide-plus" label="Add MCP server" @click="openCreate" />
+          </div>
         </template>
       </UDashboardNavbar>
     </template>

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_openai import ChatOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
+from app.llm.embeddings import embed_texts
 
 
 class ProviderNotConfigured(Exception):
@@ -56,27 +57,15 @@ class LLMGateway:
             api_key=decrypt_secret(provider.api_key_encrypted) or "not-needed",
             temperature=temperature,
             max_tokens=max_tokens or settings.max_output_tokens,
-            timeout=120,
-            max_retries=2,
+            timeout=settings.llm_timeout,
+            max_retries=settings.llm_max_retries,
             # Custom OpenAI-compatible servers get no usage chunk unless we ask.
             stream_usage=True,
         )
 
-    async def embeddings(self) -> OpenAIEmbeddings:
-        return await self.embeddings_model(await self.provider("embedding"))
-
-    async def embeddings_model(self, provider: ProviderConfig) -> OpenAIEmbeddings:
-        return OpenAIEmbeddings(
-            model=provider.model,
-            base_url=provider.base_url or None,
-            api_key=decrypt_secret(provider.api_key_encrypted) or "not-needed",
-            # OpenAI-compatible servers often reject pre-tokenized input.
-            check_embedding_ctx_length=False,
-        )
-
     async def embeddings_for(self, provider: ProviderConfig) -> list[float]:
-        model = await self.embeddings_model(provider)
-        return await model.aembed_query("aref connectivity test")
+        result = await embed_texts(provider, ["aref connectivity test"])
+        return result.vectors[0]
 
     async def search_provider(self) -> ProviderConfig | None:
         return await self.db.scalar(

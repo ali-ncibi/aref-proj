@@ -8,6 +8,7 @@ from sqlalchemy import delete, func, select
 
 from app.agents.graph import invalidate
 from app.agents.runner import AgentRunner, RunOutcome
+from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import (
     Agent,
@@ -62,9 +63,9 @@ async def _new_version(
         version=int(latest or 0) + 1,
         prompt=base.prompt if base else "",
         model=base.model if base else "",
-        temperature=base.temperature if base else 0.2,
-        max_tokens=base.max_tokens if base else 1024,
-        step_cap=base.step_cap if base else 8,
+        temperature=base.temperature if base else settings.default_temperature,
+        max_tokens=base.max_tokens if base else settings.max_output_tokens,
+        step_cap=base.step_cap if base else settings.default_step_cap,
         created_by=created_by,
     )
     db.add(version)
@@ -330,6 +331,7 @@ async def playground(
         run.error = outcome.error
         run.prompt_tokens = outcome.prompt_tokens
         run.completion_tokens = outcome.completion_tokens
+        run.embedding_tokens = outcome.embedding_tokens
         run.finished_at = datetime.now(UTC)
         await db.commit()
         await usage.record(
@@ -339,6 +341,7 @@ async def playground(
             run_id=run_id,
             prompt_tokens=outcome.prompt_tokens,
             completion_tokens=outcome.completion_tokens,
+            embedding_tokens=outcome.embedding_tokens,
         )
         await db.commit()
         await quota.record_tokens(
@@ -355,6 +358,7 @@ async def playground(
             error=run.error,
             prompt_tokens=run.prompt_tokens,
             completion_tokens=run.completion_tokens,
+            embedding_tokens=run.embedding_tokens,
             latency_ms=run.latency_ms,
             started_at=run.started_at,
             finished_at=run.finished_at,
@@ -412,6 +416,7 @@ async def agent_runs(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> li
             error=run.error,
             prompt_tokens=run.prompt_tokens,
             completion_tokens=run.completion_tokens,
+            embedding_tokens=run.embedding_tokens,
             latency_ms=run.latency_ms,
             started_at=run.started_at,
             finished_at=run.finished_at,
@@ -419,6 +424,26 @@ async def agent_runs(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> li
         )
         for run in runs
     ]
+
+
+@router.post("/{agent_id}/archive", response_model=AgentDetail)
+async def archive_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
+    agent = await _agent_or_404(db, agent_id)
+    agent.status = "archived"
+    await db.commit()
+    await db.refresh(agent)
+    invalidate(agent_id)
+    return await _detail(db, agent)
+
+
+@router.post("/{agent_id}/restore", response_model=AgentDetail)
+async def restore_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
+    agent = await _agent_or_404(db, agent_id)
+    agent.status = "published" if agent.published_version_id else "draft"
+    await db.commit()
+    await db.refresh(agent)
+    invalidate(agent_id)
+    return await _detail(db, agent)
 
 
 @router.delete("/{agent_id}", status_code=204)

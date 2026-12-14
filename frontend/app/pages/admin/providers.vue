@@ -18,6 +18,8 @@ const modal = reactive({
   model: '',
   api_key: '',
   embedding_dim: '',
+  input_price: '',
+  output_price: '',
   endpoint: '',
   format: 'tavily',
 })
@@ -43,6 +45,7 @@ const columns = [
   { accessorKey: 'kind', header: 'Kind' },
   { accessorKey: 'name', header: 'Name' },
   { accessorKey: 'model', header: 'Model' },
+  { id: 'price', header: 'Price / 1M' },
   { accessorKey: 'base_url', header: 'Endpoint' },
   { accessorKey: 'is_default', header: 'Default' },
   { id: 'actions', header: '' },
@@ -52,6 +55,16 @@ function extraString(provider: ProviderOut, key: string): string {
   const extra = provider.extra as Record<string, unknown> | undefined
   const value = extra?.[key]
   return typeof value === 'string' ? value : ''
+}
+
+function priceLabel(provider: ProviderOut): string {
+  if (provider.kind === 'embedding') {
+    if (provider.input_price == null) return 'not set'
+    return `$${provider.input_price} / 1M in`
+  }
+  if (provider.kind !== 'llm') return '—'
+  if (provider.input_price == null || provider.output_price == null) return 'not set'
+  return `$${provider.input_price} in / $${provider.output_price} out`
 }
 
 function endpointLabel(provider: ProviderOut): string {
@@ -78,6 +91,8 @@ function reset() {
   modal.model = ''
   modal.api_key = ''
   modal.embedding_dim = ''
+  modal.input_price = ''
+  modal.output_price = ''
   modal.endpoint = ''
   modal.format = 'tavily'
 }
@@ -95,6 +110,8 @@ function openEdit(provider: ProviderOut) {
   modal.base_url = provider.base_url
   modal.model = provider.model
   modal.embedding_dim = provider.embedding_dim ? String(provider.embedding_dim) : ''
+  modal.input_price = provider.input_price == null ? '' : String(provider.input_price)
+  modal.output_price = provider.output_price == null ? '' : String(provider.output_price)
   modal.endpoint = extraString(provider, 'endpoint')
   modal.format = extraString(provider, 'format') || 'tavily'
   modal.open = true
@@ -107,12 +124,22 @@ async function save() {
       if (modal.format && modal.format !== 'tavily') extra.format = modal.format
       if (modal.endpoint.trim()) extra.endpoint = modal.endpoint.trim()
     }
+    const price = (value: string | number) => {
+      const text = String(value ?? '').trim()
+      return text === '' ? null : Number(text)
+    }
     const body: Record<string, unknown> = {
       name: modal.name,
       base_url: modal.base_url,
       model: modal.model,
       embedding_dim: modal.kind === 'embedding' && modal.embedding_dim ? Number(modal.embedding_dim) : null,
       extra,
+    }
+    if (modal.kind === 'llm' || modal.kind === 'embedding') {
+      body.input_price = price(modal.input_price)
+    }
+    if (modal.kind === 'llm') {
+      body.output_price = price(modal.output_price)
     }
     if (modal.api_key) body.api_key = modal.api_key
     if (editing.value) {
@@ -159,7 +186,10 @@ onMounted(load)
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UButton icon="i-lucide-plus" label="New provider" @click="openCreate" />
+          <div class="flex items-center gap-2">
+            <UColorModeButton size="xs" />
+            <UButton icon="i-lucide-plus" label="New provider" @click="openCreate" />
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
@@ -198,6 +228,9 @@ onMounted(load)
             >
               {{ row.original.is_default ? 'default' : 'alternative' }}
             </UBadge>
+          </template>
+          <template #price-cell="{ row }">
+            <span class="text-xs text-muted">{{ priceLabel(row.original) }}</span>
           </template>
           <template #base_url-cell="{ row }">
             <span class="text-xs text-muted">{{ endpointLabel(row.original) }}</span>
@@ -263,6 +296,49 @@ onMounted(load)
         <UFormField v-if="modal.kind !== 'search'" label="Model">
           <UInput v-model="modal.model" placeholder="gpt-4o-mini" class="w-full" />
         </UFormField>
+        <template v-if="modal.kind === 'llm'">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <UFormField label="Input price">
+              <UInput
+                v-model="modal.input_price"
+                type="number"
+                min="0"
+                step="any"
+                placeholder="0.10"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField label="Output price">
+              <UInput
+                v-model="modal.output_price"
+                type="number"
+                min="0"
+                step="any"
+                placeholder="0.30"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+          <p class="text-xs text-muted">
+            USD per 1 million tokens. The cost report uses the default LLM provider's prices.
+          </p>
+        </template>
+        <template v-else-if="modal.kind === 'embedding'">
+          <UFormField label="Input price">
+            <UInput
+              v-model="modal.input_price"
+              type="number"
+              min="0"
+              step="any"
+              placeholder="0.15"
+              class="w-full"
+            />
+          </UFormField>
+          <p class="text-xs text-muted">
+            USD per 1 million input tokens. The cost report uses the default embedding provider's
+            price.
+          </p>
+        </template>
         <UFormField v-if="modal.kind === 'embedding'" label="Embedding size">
           <UInput v-model="modal.embedding_dim" type="number" class="w-full" />
         </UFormField>

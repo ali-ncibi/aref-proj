@@ -83,7 +83,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Aref",
-    version="0.1.0",
+    version=settings.app_version,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
     lifespan=lifespan,

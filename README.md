@@ -1,8 +1,9 @@
 # Aref — on-prem agent platform
 
 One install serves one company. Admins build knowledge bases and agents; users chat with the
-agents they are granted. The stack is Nuxt (Nuxt UI) + FastAPI + LangGraph + Postgres/pgvector +
-Redis + an S3-compatible store, shipped as one Docker Compose file.
+agents they are granted. The stack is Nuxt (Nuxt UI) + FastAPI + LangGraph + Postgres with
+pgvector and `pg_textsearch` (BM25, PostgreSQL License) + Redis + an S3-compatible store, shipped
+as one Docker Compose file.
 
 ## Layout
 
@@ -93,10 +94,15 @@ cd ../frontend && pnpm gen:api
   path; `usage_event` in Postgres is the source of truth.
 - **Tool scope** is built per run and closes over the caller's user id and knowledge base ids. The
   model supplies only the query. `search_knowledge_base` filters by those ids inside the SQL.
-- **Retrieval** is direct SQL: pgvector cosine distance and Postgres full-text search, fused with
-  reciprocal rank fusion over two scoped queries.
+- **Retrieval** is direct SQL: pgvector cosine distance and pg_textsearch BM25, fused with
+  reciprocal rank fusion over two scoped queries. Keyword terms come from the question, filler
+  words removed; `text <@> bm25query` matches any term, ranks with BM25, and `< 0` drops rows with
+  no match.
 - **The message table is the source of truth.** The LangGraph Postgres checkpointer only helps
   resumability; the chat page reloads the conversation from the API after each run and on mount.
+- **Answer language follows the question.** The runner detects the question language and puts an
+explicit rule before the model (`app/agents/language.py`). "Answer in the language of the question"
+alone was not enough: a model drifted to French on an English question that named France.
 - **Published versions are immutable.** Publishing marks the draft and creates a new draft copy.
 - **Files** are streamed through `GET /api/documents/{id}/file` after a grant check; no public
   links.

@@ -39,6 +39,13 @@ BUILTIN_TOOLS = [
         label="Calculator",
         description="Does basic arithmetic with a safe parser. It does not run code.",
     ),
+    BuiltinToolOut(
+        name="read_url",
+        label="Read a web page",
+        description=(
+            "Reads the pages behind the URLs the user gives, or behind a link in the knowledge."
+        ),
+    ),
 ]
 
 
