@@ -24,6 +24,7 @@ const loading = ref(true)
 const questions = ref<EvalQuestion[]>([])
 const documents = ref<DocumentRow[]>([])
 const newQuestion = ref('')
+const newReference = ref('')
 const editingId = ref('')
 const editingText = ref('')
 const savingQuestion = ref(false)
@@ -71,6 +72,18 @@ function statusColor(status: string) {
   if (status === 'running') return 'info'
   if (status === 'stopped') return 'warning'
   return 'error'
+}
+
+function accuracyLabel(run: EvalRun | null | undefined) {
+  if (!run || !run.scored) return ''
+  const pct = Math.round((run.correct / run.scored) * 100)
+  return `Answer accuracy ${run.correct}/${run.scored} (${pct}%)`
+}
+
+function retrievalLabel(run: EvalRun | null | undefined) {
+  if (!run || !run.retrieval_total) return ''
+  const pct = Math.round((run.retrieval_hits / run.retrieval_total) * 100)
+  return `Retrieval hit rate (recall) ${run.retrieval_hits}/${run.retrieval_total} (${pct}%)`
 }
 
 function formatDate(value: string | null | undefined) {
@@ -163,10 +176,16 @@ async function addQuestion() {
   try {
     const created = await api<EvalQuestion>('/admin/evaluations/questions', {
       method: 'POST',
-      body: { agent_id: agentId.value, lang: lang.value, text },
+      body: {
+        agent_id: agentId.value,
+        lang: lang.value,
+        text,
+        reference_answer: newReference.value.trim(),
+      },
     })
     questions.value = [...questions.value, created]
     newQuestion.value = ''
+    newReference.value = ''
   } catch {
     toast.add({ title: 'Could not add the question', color: 'error' })
   } finally {
@@ -197,6 +216,12 @@ async function setExpected(question: EvalQuestion, value: string) {
 
 async function setAbsent(question: EvalQuestion, value: boolean) {
   await patchQuestion(question, { expect_absent: value })
+}
+
+async function saveReference(question: EvalQuestion) {
+  const value = (question.reference_answer ?? '').trim()
+  question.reference_answer = value
+  await patchQuestion(question, { reference_answer: value })
 }
 
 function documentTitle(id: string | null | undefined) {
@@ -253,9 +278,10 @@ function download(name: string, rows: string[][]) {
 function downloadQuestions() {
   const agent = agents.value.find((item) => item.id === agentId.value)
   download(`questions-${agent?.name ?? 'agent'}-${lang.value}.csv`, [
-    ['Question', 'Expected document', 'Fact absent'],
+    ['Question', 'Reference answer', 'Expected document', 'Fact absent'],
     ...questions.value.map((question) => [
       question.text,
+      question.reference_answer ?? '',
       documentTitle(question.expected_document_id),
       question.expect_absent ? 'yes' : 'no',
     ]),
@@ -266,11 +292,34 @@ function downloadResults(results: EvalResult[], run: EvalRun | null) {
   if (!run) return
   const agent = agents.value.find((item) => item.id === run.agent_id)
   download(`results-${agent?.name ?? 'agent'}-${run.id.slice(0, 8)}.csv`, [
-    ['Question', 'Answer', 'Passed', 'Duration (ms)', 'Tools', 'Feedback', 'Notes', 'Error'],
+    [
+      'Question',
+      'Reference answer',
+      'Answer',
+      'Passed',
+      'Correct',
+      'Check',
+      'Retrieval hit',
+      'Reason',
+      'Duration (ms)',
+      'Tools',
+      'Feedback',
+      'Notes',
+      'Error',
+    ],
     ...results.map((result) => [
       result.question,
+      result.reference_answer ?? '',
       result.answer,
       result.ok ? 'yes' : 'no',
+      result.correct === null || result.correct === undefined ? '' : result.correct ? 'yes' : 'no',
+      result.score_method ?? '',
+      result.retrieval_hit === null || result.retrieval_hit === undefined
+        ? ''
+        : result.retrieval_hit
+          ? 'hit'
+          : 'miss',
+      result.score_reason || result.error || '',
       String(result.duration_ms),
       toolNames(result).join(', '),
       result.feedback,
@@ -516,16 +565,31 @@ onUnmounted(stopPolling)
                   />
                 </div>
                 <UProgress :model-value="progress" />
+                <p
+                  v-if="accuracyLabel(currentRun) || retrievalLabel(currentRun)"
+                  class="text-xs text-muted"
+                >
+                  <span v-if="accuracyLabel(currentRun)">{{ accuracyLabel(currentRun) }}</span>
+                  <span v-if="accuracyLabel(currentRun) && retrievalLabel(currentRun)"> · </span>
+                  <span v-if="retrievalLabel(currentRun)">{{ retrievalLabel(currentRun) }}</span>
+                </p>
                 <p v-if="currentRun.error" class="text-sm text-red-700 dark:text-red-400">
                   {{ currentRun.error }}
                 </p>
               </div>
 
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2">
                 <UInput
                   v-model="newQuestion"
                   placeholder="Type a question, then press Enter"
-                  class="flex-1"
+                  class="min-w-64 flex-1"
+                  :disabled="!agentId"
+                  @keyup.enter="addQuestion"
+                />
+                <UInput
+                  v-model="newReference"
+                  placeholder="Reference answer (optional)"
+                  class="min-w-64 flex-1"
                   :disabled="!agentId"
                   @keyup.enter="addQuestion"
                 />
@@ -585,6 +649,13 @@ onUnmounted(stopPolling)
                       class="w-64"
                       placeholder="Expected document"
                       @update:model-value="(value) => setExpected(question, String(value ?? ''))"
+                    />
+                    <UTextarea
+                      v-model="question.reference_answer"
+                      :rows="2"
+                      class="w-full"
+                      placeholder="Reference answer (optional, used to score correctness)"
+                      @blur="saveReference(question)"
                     />
                     <UCheckbox
                       :model-value="question.expect_absent"
@@ -657,6 +728,12 @@ onUnmounted(stopPolling)
                     <span class="text-xs text-muted">{{ run.total }} questions</span>
                     <span class="text-xs text-success">{{ run.succeeded }} passed</span>
                     <span class="text-xs text-red-700 dark:text-red-400">{{ run.failed }} failed</span>
+                    <span v-if="run.scored" class="text-xs text-muted">
+                      {{ run.correct }}/{{ run.scored }} correct
+                    </span>
+                    <span v-if="run.retrieval_total" class="text-xs text-muted">
+                      {{ run.retrieval_hits }}/{{ run.retrieval_total }} retrieved
+                    </span>
                     <UIcon name="i-lucide-chevron-right" class="size-4 text-muted" />
                   </button>
                 </div>
@@ -709,6 +786,14 @@ onUnmounted(stopPolling)
                 <p class="text-sm text-muted">
                   {{ histRun.total }} questions · {{ histRun.succeeded }} passed ·
                   {{ histRun.failed }} failed
+                </p>
+                <p
+                  v-if="accuracyLabel(histRun) || retrievalLabel(histRun)"
+                  class="text-xs text-muted"
+                >
+                  <span v-if="accuracyLabel(histRun)">{{ accuracyLabel(histRun) }}</span>
+                  <span v-if="accuracyLabel(histRun) && retrievalLabel(histRun)"> · </span>
+                  <span v-if="retrievalLabel(histRun)">{{ retrievalLabel(histRun) }}</span>
                 </p>
                 <p v-if="histRun.error" class="text-sm text-red-700 dark:text-red-400">
                   {{ histRun.error }}

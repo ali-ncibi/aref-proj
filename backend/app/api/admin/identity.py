@@ -7,8 +7,10 @@ from sqlalchemy import func, select
 
 from app.core.rbac import AdminUser, DbSession
 from app.core.security import hash_password
-from app.db.models import Group, GroupMember, License, User
+from app.core.tenant import current_tenant
+from app.db.models import Group, GroupMember, User
 from app.schemas import GroupCreate, GroupMembers, GroupOut, UserCreate, UserOut, UserUpdate
+from app.services.tenant_limits import TenantLimitReached, check_seats
 
 router = APIRouter()
 
@@ -31,14 +33,13 @@ async def list_users(admin: AdminUser, db: DbSession) -> list[UserOut]:
 
 @router.post("/users", response_model=UserOut, status_code=201)
 async def create_user(body: UserCreate, admin: AdminUser, db: DbSession) -> UserOut:
-    license_row = await db.get(License, 1)
-    if license_row is not None and license_row.seats is not None:
-        active = await db.scalar(select(func.count(User.id)).where(User.is_active.is_(True)))
-        if int(active or 0) >= license_row.seats:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": "seat_limit", "message": "The license seat limit is reached."},
-            )
+    try:
+        await check_seats(db)
+    except TenantLimitReached as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "limit_reached", "message": exc.message},
+        ) from exc
     existing = await db.scalar(select(User).where(func.lower(User.email) == body.email.lower()))
     if existing is not None:
         raise HTTPException(
@@ -46,6 +47,7 @@ async def create_user(body: UserCreate, admin: AdminUser, db: DbSession) -> User
             detail={"code": "duplicate_email", "message": "This email is already in use."},
         )
     user = User(
+        tenant_id=current_tenant(),
         email=body.email.lower(),
         name=body.name or body.email,
         role=body.role,

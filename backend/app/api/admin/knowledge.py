@@ -21,6 +21,11 @@ from app.schemas import (
 from app.services.ingest_progress import read_many, to_progress
 from app.services.ingestion import queue_reindex
 from app.services.storage import Storage, document_key
+from app.services.tenant_limits import (
+    TenantLimitReached,
+    check_knowledge_base_room,
+    check_storage,
+)
 from app.workers.queue import enqueue_ingest
 
 router = APIRouter()
@@ -46,6 +51,13 @@ async def list_knowledge_bases(admin: AdminUser, db: DbSession) -> list[Knowledg
 async def create_knowledge_base(
     body: KnowledgeBaseCreate, admin: AdminUser, db: DbSession
 ) -> KnowledgeBaseOut:
+    try:
+        await check_knowledge_base_room(db)
+    except TenantLimitReached as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "limit_reached", "message": exc.message},
+        ) from exc
     kb = KnowledgeBase(name=body.name, description=body.description)
     db.add(kb)
     await db.commit()
@@ -163,6 +175,13 @@ async def upload_document(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail={"code": "too_large", "message": "The file is larger than the upload limit."},
         )
+    try:
+        await check_storage(db, len(data))
+    except TenantLimitReached as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "limit_reached", "message": exc.message},
+        ) from exc
 
     document = Document(
         knowledge_base_id=kb_id,

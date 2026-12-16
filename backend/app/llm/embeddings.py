@@ -8,10 +8,10 @@ import httpx
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
+from app.llm.errors import ProviderNotConfigured
+from app.llm.vendors import require_provider_configured
 
 log = logging.getLogger(__name__)
-
-DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 
 class EmbeddingError(RuntimeError):
@@ -32,16 +32,22 @@ def _estimate_tokens(texts: list[str]) -> int:
 
 
 def _endpoint(provider: ProviderConfig) -> str:
-    base = (provider.base_url or DEFAULT_BASE_URL).rstrip("/")
+    base = provider.base_url.strip().rstrip("/")
     return f"{base}/embeddings"
 
 
 async def embed_texts(provider: ProviderConfig, texts: list[str]) -> EmbeddingResult:
     """Embed texts through the provider's OpenAI-compatible endpoint and keep the token usage."""
+    require_provider_configured(provider, "embedding")
     if not texts:
         return EmbeddingResult(vectors=[])
 
-    api_key = decrypt_secret(provider.api_key_encrypted) or "not-needed"
+    api_key = decrypt_secret(provider.api_key_encrypted)
+    if not api_key:
+        raise ProviderNotConfigured(
+            "The embedding provider API key could not be read. "
+            "Ask an admin to save it again in Admin \u2192 Providers."
+        )
     try:
         async with httpx.AsyncClient(
             timeout=settings.llm_timeout, proxy=settings.outbound_proxy or None

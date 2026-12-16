@@ -13,13 +13,14 @@ from arq.connections import RedisSettings
 from sqlalchemy import func, select
 
 from app.core.config import settings
+from app.core.tenant import reset_scope, set_tenant
 from app.db.models import Document, UsageEvent
 from app.db.session import dispose_engine, get_sessionmaker
 from app.ingestion.connectors import sync_connector as run_connector_sync
 from app.services.evaluations import recover_stale_runs, run_evaluation
 from app.services.ingestion import ingest_document as run_ingest
 from app.services.quota import token_key
-from app.workers.queue import WORKER_HEALTH_KEY, enqueue_ingest
+from app.workers.queue import WORKER_HEALTH_KEY, enqueue_ingest, tenant_ids
 
 log = logging.getLogger(__name__)
 
@@ -44,30 +45,48 @@ async def rollup_usage(ctx: dict[str, Any]) -> None:
         return
     redis = ctx["redis"]
     start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    refreshed = 0
     async with get_sessionmaker()() as db:
-        rows = (
-            await db.execute(
-                select(
-                    UsageEvent.user_id,
-                    UsageEvent.agent_id,
-                    func.coalesce(func.sum(UsageEvent.total_tokens), 0),
-                )
-                .where(UsageEvent.created_at >= start)
-                .group_by(UsageEvent.user_id, UsageEvent.agent_id)
-            )
-        ).all()
-    for user_id, agent_id, total in rows:
-        if user_id is None or agent_id is None:
-            continue
-        key = token_key(user_id, agent_id)
-        await redis.set(key, int(total), ex=settings.usage_rollup_ttl_days * 86400)
-    log.info("usage roll-up refreshed %s counters", len(rows))
+        try:
+            # One pass per tenant: the roll-up query sees only that tenant.
+            for tenant in await tenant_ids(db):
+                await set_tenant(db, tenant)
+                rows = (
+                    await db.execute(
+                        select(
+                            UsageEvent.user_id,
+                            UsageEvent.agent_id,
+                            func.coalesce(func.sum(UsageEvent.total_tokens), 0),
+                        )
+                        .where(UsageEvent.created_at >= start)
+                        .group_by(UsageEvent.user_id, UsageEvent.agent_id)
+                    )
+                ).all()
+                for user_id, agent_id, total in rows:
+                    if user_id is None or agent_id is None:
+                        continue
+                    key = token_key(user_id, agent_id)
+                    await redis.set(
+                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
+                    )
+                    refreshed += 1
+        finally:
+            await reset_scope(db)
+    log.info("usage roll-up refreshed %s counters", refreshed)
 
 
 async def close_stale_evaluations(ctx: dict[str, Any]) -> None:
     """Free agents whose evaluation worker died, without an admin visit."""
     try:
-        closed = await recover_stale_runs(ctx.get("redis"))
+        tenants: list[uuid.UUID] = []
+        async with get_sessionmaker()() as db:
+            try:
+                tenants = await tenant_ids(db)
+            finally:
+                await reset_scope(db)
+        closed = 0
+        for tenant in tenants:
+            closed += await recover_stale_runs(ctx.get("redis"), tenant_id=tenant)
         if closed:
             log.warning("closed %s stale evaluation runs", closed)
     except Exception as exc:  # a reaper failure must not stop the worker
@@ -81,18 +100,23 @@ async def requeue_stuck_ingests(ctx: dict[str, Any]) -> int:
     The queue check inside enqueue_ingest keeps a running job single.
     """
     cutoff = datetime.now(UTC) - timedelta(seconds=settings.requeue_after_seconds)
-    async with get_sessionmaker()() as db:
-        rows = (
-            await db.scalars(
-                select(Document)
-                .where(Document.status == "pending", Document.updated_at < cutoff)
-                .limit(settings.requeue_batch)
-            )
-        ).all()
     queued = 0
-    for document in rows:
-        if await enqueue_ingest(document.id):
-            queued += 1
+    async with get_sessionmaker()() as db:
+        try:
+            for tenant in await tenant_ids(db):
+                await set_tenant(db, tenant)
+                rows = (
+                    await db.scalars(
+                        select(Document)
+                        .where(Document.status == "pending", Document.updated_at < cutoff)
+                        .limit(settings.requeue_batch)
+                    )
+                ).all()
+                for document in rows:
+                    if await enqueue_ingest(document.id):
+                        queued += 1
+        finally:
+            await reset_scope(db)
     if queued:
         log.warning("queued %s pending document(s) again", queued)
     return queued

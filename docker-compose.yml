@@ -83,7 +83,8 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      # The app role has no bypass, so row-level security applies to it.
+      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://s3:8333
@@ -109,10 +110,10 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
       REDIS_URL: redis://redis:6379/0
-      S3_ENDPOINT: http://s3:8333’
+      S3_ENDPOINT: http://s3:8333
     stop_grace_period: 60s
 
   ui:
@@ -122,7 +123,6 @@ services:
       # The values come from the root .env, and only this build gets them.
       args:
         UI_ENV: |
-          DEFAULT_MODEL=${DEFAULT_MODEL}
           DEFAULT_TEMPERATURE=${DEFAULT_TEMPERATURE}
           MAX_OUTPUT_TOKENS=${MAX_OUTPUT_TOKENS}
           DEFAULT_STEP_CAP=${DEFAULT_STEP_CAP}

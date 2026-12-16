@@ -6,6 +6,7 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -40,31 +41,98 @@ class Timestamped:
     )
 
 
+class Tenant(Timestamped, Base):
+    """One company. Every other row belongs to exactly one tenant."""
+
+    __tablename__ = "tenant"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    # A null limit means no limit for this tenant.
+    limit_users: Mapped[int | None] = mapped_column(Integer)
+    limit_storage_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    limit_monthly_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    limit_daily_messages: Mapped[int | None] = mapped_column(Integer)
+    limit_agents: Mapped[int | None] = mapped_column(Integer)
+    limit_knowledge_bases: Mapped[int | None] = mapped_column(Integer)
+    # The identity provider of this tenant. An empty issuer means password sign-in.
+    oidc_issuer: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    oidc_client_id: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    oidc_client_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    oidc_redirect_url: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
+    oidc_admin_group: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    oidc_scope: Mapped[str] = mapped_column(
+        String(300), nullable=False, default="openid email profile"
+    )
+
+    __table_args__ = (CheckConstraint("status in ('active', 'disabled')", name="ck_tenant_status"),)
+
+
+class TenantDomain(Timestamped, Base):
+    """An email domain that sends its people to one tenant."""
+
+    __tablename__ = "tenant_domain"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("tenant.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    domain: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+
+
 class User(Timestamped, Base):
     __tablename__ = "user"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
+    # A platform admin sits above every tenant, so this is null only for them.
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("tenant.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     password_hash: Mapped[str | None] = mapped_column(String(255))
-    external_id: Mapped[str | None] = mapped_column(String(255), unique=True)
+    external_id: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_platform_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
-    __table_args__ = (CheckConstraint("role in ('admin', 'member')", name="ck_user_role"),)
+    __table_args__ = (
+        CheckConstraint("role in ('admin', 'member')", name="ck_user_role"),
+        Index("uq_user_email_tenant", "tenant_id", "email", unique=True),
+        Index("uq_user_external_tenant", "tenant_id", "external_id", unique=True),
+    )
 
 
 class Group(Timestamped, Base):
     __tablename__ = "group"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
+    __table_args__ = (Index("uq_group_name_tenant", "tenant_id", "name", unique=True),)
 
 class GroupMember(Base):
     __tablename__ = "group_member"
 
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     group_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("group.id", ondelete="CASCADE"), primary_key=True
     )
@@ -77,20 +145,31 @@ class ProviderConfig(Timestamped, Base):
     __tablename__ = "provider_config"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # llm | embedding | search
-    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    # llm | embedding | web_search | reranker
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    vendor: Mapped[str] = mapped_column(String(32), nullable=False, default="")
     base_url: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     model: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     api_key_encrypted: Mapped[str | None] = mapped_column(Text)
     embedding_dim: Mapped[int | None] = mapped_column(Integer)
-    # USD per 1M tokens. The cost report uses the default LLM provider's prices.
+    # USD per 1M tokens. The cost report uses the LLM and embedding rows.
     input_price: Mapped[float | None] = mapped_column(Float)
     output_price: Mapped[float | None] = mapped_column(Float)
-    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     extra: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
 
     __table_args__ = (
-        CheckConstraint("kind in ('llm', 'embedding', 'search')", name="ck_provider_kind"),
+        CheckConstraint(
+            "kind in ('llm', 'embedding', 'web_search', 'reranker')",
+            name="ck_provider_kind",
+        ),
+        Index("uq_provider_kind_tenant", "tenant_id", "kind", unique=True),
     )
 
 
@@ -98,7 +177,14 @@ class McpServer(Timestamped, Base):
     __tablename__ = "mcp_server"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
     url: Mapped[str] = mapped_column(String(1000), nullable=False)
     transport: Mapped[str] = mapped_column(String(16), nullable=False, default="http")
     headers: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
@@ -106,6 +192,7 @@ class McpServer(Timestamped, Base):
 
     __table_args__ = (
         CheckConstraint("transport in ('http', 'sse')", name="ck_mcp_transport"),
+        Index("uq_mcp_server_name_tenant", "tenant_id", "name", unique=True),
     )
 
 
@@ -113,6 +200,13 @@ class McpTool(Timestamped, Base):
     __tablename__ = "mcp_tool"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     server_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("mcp_server.id", ondelete="CASCADE"), nullable=False
     )
@@ -130,14 +224,29 @@ class KnowledgeBase(Timestamped, Base):
     __tablename__ = "knowledge_base"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
+    __table_args__ = (Index("uq_knowledge_base_name_tenant", "tenant_id", "name", unique=True),)
 
 class Category(Timestamped, Base):
     __tablename__ = "category"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"), nullable=False
     )
@@ -150,6 +259,13 @@ class Document(Timestamped, Base):
     __tablename__ = "document"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"), nullable=False
     )
@@ -181,6 +297,13 @@ class Chunk(Base):
     __tablename__ = "chunk"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     document_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("document.id", ondelete="CASCADE"), nullable=False
     )
@@ -220,6 +343,13 @@ class Agent(Timestamped, Base):
     __tablename__ = "agent"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
@@ -243,6 +373,13 @@ class AgentVersion(Base):
     __tablename__ = "agent_version"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     agent_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="CASCADE"), nullable=False
     )
@@ -271,6 +408,13 @@ class AgentTool(Base):
     __tablename__ = "agent_tool"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     agent_version_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent_version.id", ondelete="CASCADE"), nullable=False
     )
@@ -288,6 +432,13 @@ class AgentKnowledgeBase(Base):
     __tablename__ = "agent_knowledge_base"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     agent_version_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent_version.id", ondelete="CASCADE"), nullable=False
     )
@@ -312,6 +463,13 @@ class Grant(Base):
     __tablename__ = "grant"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     subject_type: Mapped[str] = mapped_column(String(8), nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("user.id", ondelete="CASCADE")
@@ -356,12 +514,74 @@ class Grant(Base):
     )
 
 
+class ApiKey(Timestamped, Base):
+    """A scoped public key for one published agent."""
+
+    __tablename__ = "api_key"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("agent.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    key_prefix: Mapped[str] = mapped_column(String(32), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The secret used before rotation stays valid until this time.
+    previous_key_hash: Mapped[str | None] = mapped_column(String(64))
+    previous_key_prefix: Mapped[str | None] = mapped_column(String(32))
+    previous_key_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    allowed_origins: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    rate_limit_per_minute: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=settings.public_rate_limit_per_minute
+    )
+    daily_message_limit: Mapped[int | None] = mapped_column(Integer)
+    monthly_token_limit: Mapped[int | None] = mapped_column(Integer)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL")
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("rate_limit_per_minute > 0", name="ck_api_key_rate_limit"),
+        CheckConstraint(
+            "daily_message_limit is null or daily_message_limit >= 0",
+            name="ck_api_key_daily_limit",
+        ),
+        CheckConstraint(
+            "monthly_token_limit is null or monthly_token_limit >= 0",
+            name="ck_api_key_monthly_limit",
+        ),
+        Index("uq_api_key_key_hash", "key_hash", unique=True),
+        Index("uq_api_key_previous_key_hash", "previous_key_hash", unique=True),
+    )
+
+
 class Conversation(Timestamped, Base):
     __tablename__ = "conversation"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("user.id", ondelete="CASCADE"), nullable=False
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    # Public conversations have no internal user. They belong to one API key.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="CASCADE")
+    )
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("api_key.id", ondelete="SET NULL"), index=True
     )
     agent_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="CASCADE"), nullable=False
@@ -376,6 +596,13 @@ class Message(Base):
     __tablename__ = "message"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("conversation.id", ondelete="CASCADE"), nullable=False
     )
@@ -386,12 +613,20 @@ class Message(Base):
     run_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("run.id", ondelete="SET NULL")
     )
+    # Reader feedback on an assistant answer. Empty means no mark yet.
+    feedback: Mapped[str] = mapped_column(String(8), nullable=False, default="")
+    feedback_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    feedback_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user.id", ondelete="SET NULL")
+    )
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     __table_args__ = (
         CheckConstraint("role in ('user', 'assistant', 'system', 'tool')", name="ck_message_role"),
+        CheckConstraint("feedback in ('', 'up', 'down')", name="ck_message_feedback"),
         Index("ix_message_conversation", "conversation_id", "created_at"),
     )
 
@@ -400,6 +635,13 @@ class ConversationView(Base):
     __tablename__ = "conversation_view"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     admin_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("user.id", ondelete="SET NULL")
     )
@@ -422,10 +664,20 @@ class Run(Base):
     __tablename__ = "run"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("conversation.id", ondelete="CASCADE")
     )
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("user.id"))
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("api_key.id", ondelete="SET NULL"), index=True
+    )
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="CASCADE")
     )
@@ -456,6 +708,13 @@ class RunStep(Base):
     __tablename__ = "run_step"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("run.id", ondelete="CASCADE"), nullable=False
     )
@@ -474,7 +733,17 @@ class UsageEvent(Base):
     __tablename__ = "usage_event"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("user.id"))
+    api_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("api_key.id", ondelete="SET NULL"), index=True
+    )
     agent_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="SET NULL")
     )
@@ -493,42 +762,43 @@ class UsageEvent(Base):
     __table_args__ = (Index("ix_usage_event_created_at", "created_at"),)
 
 
-class License(Base):
-    __tablename__ = "license"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    company: Mapped[str] = mapped_column(String(300), nullable=False, default="")
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    seats: Mapped[int | None] = mapped_column(Integer)
-    features: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
-    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    raw: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
-    )
-
-
 class ConnectorApp(Timestamped, Base):
-    """The OAuth client of one connector kind, set by an admin for the whole instance."""
+    """The OAuth client of one connector kind, set by an admin for one tenant."""
 
     __tablename__ = "connector_app"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    kind: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
     client_id: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     client_secret_encrypted: Mapped[str | None] = mapped_column(Text)
     scopes: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     redirect_url: Mapped[str] = mapped_column(String(1000), nullable=False, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
-    __table_args__ = (CheckConstraint("kind in ('drive')", name="ck_connector_app_kind"),)
+    __table_args__ = (
+        CheckConstraint("kind in ('drive')", name="ck_connector_app_kind"),
+        Index("uq_connector_app_kind_tenant", "tenant_id", "kind", unique=True),
+    )
 
 
 class Connector(Timestamped, Base):
     __tablename__ = "connector"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"), nullable=False
     )
@@ -554,6 +824,13 @@ class EvalQuestion(Timestamped, Base):
     __tablename__ = "eval_question"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     agent_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="CASCADE"), nullable=False
     )
@@ -565,6 +842,8 @@ class EvalQuestion(Timestamped, Base):
     expected_document_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("document.id", ondelete="SET NULL")
     )
+    # The correct answer. Empty means the run only checks citations.
+    reference_answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # True when the documents do not hold the fact. A correct answer says so
     # and cites nothing; an answer with a citation over-answered.
     expect_absent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -581,6 +860,13 @@ class EvalRun(Timestamped, Base):
     __tablename__ = "eval_run"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     agent_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("agent.id", ondelete="CASCADE"), nullable=False
     )
@@ -616,6 +902,13 @@ class EvalResult(Timestamped, Base):
     __tablename__ = "eval_result"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     run_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("eval_run.id", ondelete="CASCADE"), nullable=False
     )
@@ -624,8 +917,15 @@ class EvalResult(Timestamped, Base):
     )
     # Snapshot: the question text stays readable after an edit or a delete.
     question: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    reference_answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
     answer: Mapped[str] = mapped_column(Text, nullable=False, default="")
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # None when the question has no reference answer or the check could not run.
+    correct: Mapped[bool | None] = mapped_column(Boolean)
+    score_method: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    score_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # True when the expected document was among the retrieved passages.
+    retrieval_hit: Mapped[bool | None] = mapped_column(Boolean)
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     tools: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
@@ -645,6 +945,13 @@ class AuditEvent(Timestamped, Base):
     __tablename__ = "audit_event"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
+    # Null for a platform action, which belongs to no tenant.
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        index=True,
+        server_default=text("NULLIF(current_setting('app.tenant_id', true), '')::uuid"),
+    )
     actor_email: Mapped[str] = mapped_column(String(320), nullable=False, default="")
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     target: Mapped[str] = mapped_column(String(300), nullable=False, default="")

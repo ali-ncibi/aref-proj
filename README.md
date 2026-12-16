@@ -12,7 +12,7 @@ backend/            FastAPI API and ARQ worker (one image, two commands)
   app/api/          routers: auth, chat, documents, admin/*
   app/core/         settings, security, RBAC dependencies
   app/db/           SQLAlchemy models and session
-  app/services/     grants, quotas, chat, ingestion, usage, license, storage
+  app/services/     grants, quotas, chat, ingestion, usage, storage
   app/llm/          LLMGateway: model factory from provider settings
   app/agents/       graph factory, tool registry, tools (rag, web_search, mcp), runner
   app/ingestion/    parsers, chunkers, connectors
@@ -38,15 +38,19 @@ Order: Postgres and Redis become healthy → `migrate` runs `alembic upgrade hea
 `api` and `worker` start. A failed migration stops the rollout.
 
 Open `http://localhost` and sign in with `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD`.
-Then add an LLM provider and an embedding provider in **Admin → Providers**. Both must be
-OpenAI-compatible (`base_url`, `model`, `api_key`). Provider keys are encrypted with
-`ENCRYPTION_KEY`.
+Then fill the four fixed provider rows in **Admin → Providers**: **LLM**, **Embedding**,
+**Web search** and **Reranker**. They start empty and belong to the company. Provider settings
+come only from this page, never from `.env`. A company admin picks a vendor for each row and
+fills every required field. The Providers page shows what is missing; an agent fails when it
+calls a provider that is not configured.
 
-Web search works on a fresh install: the API creates a default **SearXNG** search provider that
-points at the bundled `searxng` service (`http://searxng:8080/search`). Change it, or add another
-search provider, in **Admin → Providers**. Set `SEARXNG_ENDPOINT` if SearXNG runs elsewhere.
+LLM and embedding vendors use OpenAI-compatible endpoints (`base_url`, `model`, `api_key`).
+Web search supports Tavily, Brave, SearXNG and Serper. Reranker supports Cohere, with adapters
+ready for more vendors. Provider keys are encrypted with `ENCRYPTION_KEY`. For the bundled
+SearXNG service, use `http://searxng:8080/search` as its endpoint and enter any API key value
+when the service has no auth.
 
-The bundled SearXNG needs two values in `.env`:
+The bundled SearXNG service needs two values in `.env`:
 
 - `SEARXNG_SECRET`: its session signing key (generate with `openssl rand -hex 32`).
 - `SEARXNG_CONTACT_URL`: your help desk or contact page. Some engines require it.
@@ -115,7 +119,7 @@ alone was not enough: a model drifted to French on an English question that name
 - Chat UI: Nuxt UI 4 ships chat components. `UChatPrompt` and `UChatPromptSubmit` are used for the
   composer; the message list is custom so markdown rendering, tool activity and citation chips can
   be controlled (markdown-it with HTML disabled, links limited to http/https).
-- Reranking in RAG is not implemented; ranking is RRF only.
+- Reranking in RAG runs through the reranker provider row after RRF and the company boost.
 - Migrations are idempotent and can jump versions; `alembic check` stays clean after schema edits.
 
 ## Checks

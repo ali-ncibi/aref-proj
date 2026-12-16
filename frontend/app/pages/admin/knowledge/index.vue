@@ -20,6 +20,8 @@ const newCategory = ref('')
 const uploadCategory = ref<string | undefined>(undefined)
 const uploading = ref(false)
 const reindexing = ref(false)
+const previewOpen = ref(false)
+const previewDoc = ref<DocumentOut | null>(null)
 const { documents, pending, start, stop, refresh } = useIngestionStatus()
 
 const current = computed(() => kbs.value.find((kb) => kb.id === selected.value) ?? null)
@@ -205,6 +207,11 @@ async function removeDocument(document: DocumentOut) {
   await refresh()
 }
 
+function openPreview(document: DocumentOut) {
+  previewDoc.value = document
+  previewOpen.value = true
+}
+
 function statusColor(status: string) {
   if (status === 'ready') return 'success'
   if (status === 'failed') return 'error'
@@ -267,7 +274,14 @@ watch(selected, loadCategories)
                 class="flex flex-wrap items-start gap-3 rounded-lg border border-default p-3"
               >
                 <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm font-medium">{{ doc.title }}</p>
+                  <button
+                    type="button"
+                    class="max-w-full truncate text-start text-sm font-medium text-primary hover:underline"
+                    :title="doc.title"
+                    @click="openPreview(doc)"
+                  >
+                    {{ doc.title }}
+                  </button>
                   <p class="truncate text-xs text-muted">
                     {{ kbName(doc.knowledge_base_id) }} · {{ formatDate(doc.created_at) }}
                   </p>
@@ -375,6 +389,16 @@ watch(selected, loadCategories)
               </div>
 
               <UTable :data="visibleDocuments" :columns="columns">
+                <template #title-cell="{ row }">
+                  <button
+                    type="button"
+                    class="max-w-full truncate text-start text-sm text-primary hover:underline"
+                    :title="row.original.title"
+                    @click="openPreview(row.original)"
+                  >
+                    {{ row.original.title }}
+                  </button>
+                </template>
                 <template #status-cell="{ row }">
                   <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
                     {{ row.original.status }}
@@ -444,4 +468,14 @@ watch(selected, loadCategories)
       </div>
     </template>
   </UModal>
+
+  <ChatDocumentPreview
+    v-model:open="previewOpen"
+    :document-id="previewDoc?.id ?? ''"
+    :title="previewDoc?.title ?? ''"
+    :content-type="previewDoc?.content_type ?? ''"
+    :page="null"
+    :snippet="''"
+    :boxes="[]"
+  />
 </template>

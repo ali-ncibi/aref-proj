@@ -12,6 +12,7 @@ from langgraph.graph.message import add_messages
 
 from app.agents.tools.base import SYSTEM_DEFAULT
 from app.core.config import settings
+from app.llm.errors import ProviderNotConfigured, RerankError
 
 log = logging.getLogger(__name__)
 
@@ -113,6 +114,9 @@ async def _tools_node(state: AgentState, config: RunnableConfig) -> dict[str, An
         try:
             result = await tool.ainvoke(call.get("args") or {})
             content = result if isinstance(result, str) else json.dumps(result, default=str)
+        except (ProviderNotConfigured, RerankError):
+            # A missing provider or a failed reranker fails the run at call time.
+            raise
         except Exception as exc:
             log.warning("Tool %s failed: %s", call.get("name"), exc)
             content = f"Tool error: {exc}"

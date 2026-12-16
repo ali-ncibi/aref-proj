@@ -10,6 +10,7 @@ const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
   documentId: string
   title: string
+  contentType?: string
   page: number | null
   snippet?: string
   boxes?: Box[]
@@ -29,17 +30,23 @@ const copyFailed = ref(false)
 const scroller = ref<HTMLElement | null>(null)
 
 const citedPage = computed(() => props.page)
-const isPdf = computed(() => citedPage.value !== null)
+// A deep link has no citation, so the file name comes from the page itself.
+const heading = computed(() => props.title || data.value?.filename || 'Document')
+// Without a cited page, the heading or content type still tells a PDF apart.
+const isPdf = computed(
+  () =>
+    citedPage.value !== null ||
+    (props.contentType ?? '').toLowerCase().includes('pdf') ||
+    /\.pdf$/i.test(heading.value),
+)
 
 // The saved boxes belong to the cited page only.
 const boxes = computed<Box[]>(() => {
+  if (citedPage.value === null) return []
   if (currentPage.value !== citedPage.value) return []
   if (props.boxes?.length) return props.boxes
   return data.value?.highlights ?? []
 })
-
-// A deep link has no citation, so the file name comes from the page itself.
-const heading = computed(() => props.title || data.value?.filename || 'Document')
 const isMarkdown = computed(() => /\.(md|markdown)$/i.test(heading.value))
 const isText = computed(() => kind.value === 'text')
 
@@ -56,7 +63,7 @@ const description = computed(() => {
 
 const noHighlight = computed(() => {
   if (!isPdf.value || loading.value || error.value) return ''
-  if (currentPage.value !== citedPage.value) return ''
+  if (citedPage.value === null || currentPage.value !== citedPage.value) return ''
   if (data.value && !data.value.has_text) {
     return 'This page is a scan with no text layer, so the passage cannot be marked.'
   }
@@ -95,7 +102,8 @@ async function load() {
     if (isPdf.value) {
       const page = currentPage.value || citedPage.value || 1
       // With saved boxes the page is only a picture; older citations still search.
-      const useSearch = page === citedPage.value && !props.boxes?.length
+      const useSearch =
+        citedPage.value !== null && page === citedPage.value && !props.boxes?.length
       data.value = await api<DocumentPageOut>(`/documents/${props.documentId}/page`, {
         query: useSearch ? { page, text: props.snippet ?? '' } : { page },
       })
@@ -136,8 +144,9 @@ async function scrollToHighlight() {
 function go(delta: number) {
   const total = data.value?.page_count ?? currentPage.value
   const next = Math.min(Math.max(1, currentPage.value + delta), total)
-  // The page watcher loads the new page.
-  if (next !== currentPage.value) currentPage.value = next
+  if (next === currentPage.value) return
+  currentPage.value = next
+  void load()
 }
 
 async function copyPassage() {
@@ -167,17 +176,8 @@ function boxStyle(box: Box) {
 watch(open, (value) => {
   if (!value) return
   zoom.value = 1
-  const target = citedPage.value ?? 1
-  if (currentPage.value !== target) {
-    // The page watcher loads the page.
-    currentPage.value = target
-    return
-  }
+  currentPage.value = citedPage.value ?? 1
   void load()
-})
-
-watch(currentPage, (value) => {
-  if (open.value && isPdf.value && value) void load()
 })
 
 // A larger page can push the passage below the fold, so follow it again.
@@ -246,6 +246,7 @@ watch(zoom, () => {
               />
             </template>
             <UButton
+              v-if="citedPage !== null || snippet"
               :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
               :label="copied ? 'Copied' : 'Copy passage'"
               color="neutral"

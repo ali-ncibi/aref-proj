@@ -10,7 +10,9 @@ from sqlalchemy import text as sql_text
 
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.db.models import Chunk, Document
+from app.db.models import Chunk, Document, ProviderConfig
+from app.llm.rerank import rerank
+from app.llm.vendors import ProviderSnapshot, require_provider_configured
 
 _WORD = re.compile(r"\w+(?:-\w+)*", re.UNICODE)
 
@@ -33,6 +35,70 @@ STOP_WORDS = frozenset(
     many much tell give show find need want please help explain describe
     """.split()
 )
+
+
+_TITLE_TOKEN = re.compile(r"[a-z0-9]+")
+_TITLE_YEAR = re.compile(r"(?:19|20)\d{2}|\d{4}q[1-4]")
+_TITLE_NOISE = frozenset(
+    {
+        "10k",
+        "10q",
+        "8k",
+        "annual",
+        "report",
+        "earnings",
+        "dated",
+        "quarter",
+        "quarterly",
+        "fiscal",
+        "fy",
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+        "pdf",
+        "doc",
+        "docx",
+        "txt",
+        "policy",
+        "handbook",
+        "guide",
+        "manual",
+        "procedure",
+        "plan",
+        "document",
+        "file",
+    }
+)
+# Chunks on one page sit next to each other in the file. Include one chunk
+# before and after each search hit so split tables keep their rows and totals.
+NEIGHBOR_RADIUS = 1
+
+
+def _company_key(title: str) -> str:
+    """The company name at the start of a document title, without separators."""
+    stem = re.sub(r"\.[a-z0-9]{1,5}$", "", (title or "").strip().lower())
+    head: list[str] = []
+    for token in _TITLE_TOKEN.findall(stem):
+        if _TITLE_YEAR.fullmatch(token) or token in _TITLE_NOISE:
+            break
+        head.append(token)
+    while len(head) > 1 and head[-1] in _TITLE_NOISE:
+        head.pop()
+    return "".join(head)
+
+
+def _names_company(query: str, title: str) -> bool:
+    """True when the query names the company at the start of a document title."""
+    key = _company_key(title)
+    if not key:
+        return False
+    tokens = _TITLE_TOKEN.findall(query.lower())
+    if not tokens:
+        return False
+    if len(key) <= 3:
+        return key in tokens
+    return key in "".join(tokens)
 
 
 def _bm25_query(query: str) -> str | None:
@@ -65,7 +131,15 @@ def _bm25_query(query: str) -> str | None:
 
 class RagArgs(BaseModel):
     query: str = Field(description="The search query.")
-    top_k: int = Field(default=6, ge=1, le=20, description="How many passages to return.")
+    top_k: int = Field(
+        default=settings.rag_default_top_k,
+        ge=1,
+        le=20,
+        description=(
+            "How many ranked passages to return. The chunks next to each hit on the same "
+            "page are included too."
+        ),
+    )
 
 
 def _scope_filter(scopes: list[tuple]):
@@ -83,17 +157,95 @@ def _scope_filter(scopes: list[tuple]):
     return or_(*clauses) if clauses else None
 
 
-async def retrieve(ctx: ToolContext, query: str, top_k: int = 6) -> list[dict[str, Any]]:
-    """Vector + BM25 search, fused with reciprocal rank fusion, inside Postgres."""
+async def _same_page_neighbors(ctx: ToolContext, rows: list[Any]) -> dict[Any, list[Any]]:
+    """Return the chunks next to each hit on the same page, nearest first."""
+    clauses = []
+    for row in rows:
+        if row.page is None:
+            continue
+        wanted = [
+            row.chunk_index + delta
+            for delta in range(-NEIGHBOR_RADIUS, NEIGHBOR_RADIUS + 1)
+            if delta != 0
+        ]
+        if wanted:
+            clauses.append(
+                and_(
+                    Chunk.document_id == row.document_id,
+                    Chunk.page == row.page,
+                    Chunk.chunk_index.in_(wanted),
+                )
+            )
+    if not clauses:
+        return {}
+
+    async with ctx.session_factory() as db:
+        found = (
+            await db.execute(
+                select(
+                    Chunk.id,
+                    Chunk.document_id,
+                    Chunk.chunk_index,
+                    Chunk.text,
+                    Chunk.page,
+                    Chunk.boxes,
+                    Document.title,
+                )
+                .join(Document, Document.id == Chunk.document_id)
+                .where(Document.status == "ready", or_(*clauses))
+            )
+        ).all()
+
+    by_key = {(row.document_id, row.page, row.chunk_index): row for row in found}
+    neighbors: dict[Any, list[Any]] = {}
+    # Read the next chunk first: a table continuation follows its heading.
+    offsets = sorted(
+        [delta for delta in range(-NEIGHBOR_RADIUS, NEIGHBOR_RADIUS + 1) if delta != 0],
+        key=lambda delta: (abs(delta), delta < 0),
+    )
+    for row in rows:
+        if row.page is None:
+            continue
+        near = []
+        for delta in offsets:
+            match = by_key.get((row.document_id, row.page, row.chunk_index + delta))
+            if match is not None:
+                near.append(match)
+        neighbors[row.id] = near
+    return neighbors
+
+
+def _rerank_document(row: Any) -> str:
+    """Give the reranker the document title and page with each chunk."""
+    page = f", page {row.page}" if row.page else ""
+    header = f"{row.title or ''}{page}".strip()
+    return f"{header}\n{row.text}" if header else str(row.text)
+
+
+async def retrieve(
+    ctx: ToolContext,
+    query: str,
+    top_k: int = settings.rag_default_top_k,
+    reranker: ProviderConfig | ProviderSnapshot | None = None,
+) -> list[dict[str, Any]]:
+    """Vector + BM25 search, fused with RRF, then ranked by the configured reranker."""
     scope = _scope_filter(ctx.scopes)
     if scope is None:
         return []
+    # The reranker is required for retrieval. Fail at call time when it is empty.
+    require_provider_configured(reranker, "reranker")
 
     vector = await ctx.embed(query)
-    pool_size = max(top_k * settings.rag_pool, 20)
+    pool_size = max(
+        top_k * settings.rag_pool,
+        20,
+        top_k,
+        settings.rag_rerank_candidates,
+    )
     base_cols = (
         Chunk.id,
         Chunk.document_id,
+        Chunk.chunk_index,
         Chunk.text,
         Chunk.page,
         Chunk.boxes,
@@ -138,26 +290,58 @@ async def retrieve(ctx: ToolContext, query: str, top_k: int = 6) -> list[dict[st
         rows[row.id] = rows.get(row.id, row)
         scores[row.id] = scores.get(row.id, 0.0) + 1.0 / (settings.rag_rrf_k + rank)
 
-    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:top_k]
+    # A question that names a company should favor that company's documents.
+    boost = max(1.0, settings.rag_company_boost)
+    for chunk_id, score in list(scores.items()):
+        if _names_company(query, str(rows[chunk_id].title or "")):
+            scores[chunk_id] = score * boost
+
+    fused = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    if not fused:
+        return []
+    candidate_count = min(len(fused), max(top_k, settings.rag_rerank_candidates))
+    candidates = fused[:candidate_count]
+    documents = [_rerank_document(rows[chunk_id]) for chunk_id, _ in candidates]
+    reranked = await rerank(reranker, query, documents)
+    rescored = []
+    for order, (index, relevance) in enumerate(reranked):
+        chunk_id = candidates[index][0]
+        score = relevance
+        if _names_company(query, str(rows[chunk_id].title or "")):
+            score *= boost
+        rescored.append((chunk_id, score, order))
+    rescored.sort(key=lambda item: (item[1], -item[2]), reverse=True)
+    ranked = [(chunk_id, score) for chunk_id, score, _ in rescored[:top_k]]
+    neighbor_map = await _same_page_neighbors(ctx, [rows[chunk_id] for chunk_id, _ in ranked])
+
     results = []
+    seen: set[Any] = set()
     for chunk_id, score in ranked:
         row = rows[chunk_id]
-        results.append(
-            {
-                "chunk_id": row.id,
-                "document_id": row.document_id,
-                "title": row.title,
-                "page": row.page,
-                "boxes": row.boxes or [],
-                "text": row.text,
-                "score": round(score, 5),
-            }
-        )
+        # Add the hit first, then the chunks next to it on the same page. This
+        # keeps split tables and their totals together in the model's context.
+        for item in [row, *neighbor_map.get(row.id, [])]:
+            if item.id in seen:
+                continue
+            seen.add(item.id)
+            results.append(
+                {
+                    "chunk_id": item.id,
+                    "document_id": item.document_id,
+                    "title": item.title,
+                    "page": item.page,
+                    "boxes": item.boxes or [],
+                    "text": item.text,
+                    "score": round(score, 5),
+                }
+            )
     return results
 
 
-def build_rag_tool(ctx: ToolContext) -> BaseTool:
-    async def search(query: str, top_k: int = 6) -> str:
+def build_rag_tool(
+    ctx: ToolContext, reranker: ProviderConfig | ProviderSnapshot | None = None
+) -> BaseTool:
+    async def search(query: str, top_k: int = settings.rag_default_top_k) -> str:
         key = " ".join(query.lower().split())
         cached = ctx.search_cache.get(key)
         if cached is not None:
@@ -173,7 +357,7 @@ def build_rag_tool(ctx: ToolContext) -> BaseTool:
             )
 
         ctx.search_count += 1
-        results = await retrieve(ctx, query, top_k)
+        results = await retrieve(ctx, query, top_k, reranker)
         if not results:
             text = "No matching passages were found in the knowledge bases for this agent."
         else:
@@ -196,7 +380,8 @@ def build_rag_tool(ctx: ToolContext) -> BaseTool:
             "passage you used, and cite no other passage. A passage may state a general "
             "rule; apply it to the question instead of saying the fact is missing. If no "
             "passage supports the answer, say that you cannot find it and cite nothing. "
-            "Search at most twice per run; do not repeat the same query."
+            f"Search at most {settings.rag_max_searches} times per run; do not repeat the "
+            "same query."
         ),
         args_schema=RagArgs,
     )

@@ -13,16 +13,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.runner import AgentRunner, RunOutcome
 from app.core.run_config import base_config
+from app.core.tenant import scoped_session_factory
 from app.db.models import (
     Agent,
     AgentKnowledgeBase,
     AgentVersion,
+    ApiKey,
     Conversation,
     Message,
     Run,
     User,
 )
-from app.db.session import get_sessionmaker
 from app.llm.gateway import LLMGateway
 from app.services import quota, usage
 from app.services.grants import EffectiveGrant
@@ -39,6 +40,7 @@ SSE_HEADERS = {
     "Connection": "keep-alive",
     "X-Accel-Buffering": "no",
 }
+
 
 async def load_history(db: AsyncSession, conversation_id: uuid.UUID) -> list[BaseMessage]:
     rows = (
@@ -70,20 +72,60 @@ async def scopes_for(
     return [(row.knowledge_base_id, row.category_id) for row in rows]
 
 
-async def stream_reply(
+def public_citation(item: dict[str, Any]) -> dict[str, Any]:
+    """The citation fields a public visitor may see. No internal document ids."""
+    return {
+        "title": str(item.get("title") or ""),
+        "page": item.get("page"),
+        "snippet": str(item.get("snippet") or ""),
+        "number": item.get("number"),
+    }
+
+
+def _public_event(event: str, data: dict[str, Any]) -> dict[str, Any] | None:
+    """Keep public streams free of tool details and internal error text."""
+    if event in ("tool_start", "tool_end"):
+        return None
+    if event == "citations":
+        items = [public_citation(item) for item in data.get("items", [])]
+        return {"items": items}
+    if event == "error":
+        return {
+            "code": str(data.get("code") or "run_failed"),
+            "message": "The assistant could not answer. Try again later.",
+        }
+    return data
+
+
+async def stream_events(
     *,
     db: AsyncSession,
-    user: User,
     conversation: Conversation,
     agent: Agent,
     version: AgentVersion,
-    grant: EffectiveGrant,
     content: str,
-) -> AsyncIterator[str]:
-    """Run the agent and emit SSE frames. The final message is saved in a finally block.
+    user: User | None = None,
+    grant: EffectiveGrant | None = None,
+    api_key: ApiKey | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    """Run the agent and yield (event, data) pairs.
 
-    The caller checks the grant and the quota before it starts this generator.
+    The caller checks access, the origin rules and the quota before it starts
+    this generator. Internal chat passes a user and grant. The public API passes
+    an API key and hides tool details from the stream.
     """
+    if user is None and api_key is None:
+        raise ValueError("A chat run needs a user or an API key.")
+    tenant_id = user.tenant_id if user is not None else api_key.tenant_id
+    if tenant_id is None:
+        raise ValueError("A chat run needs a tenant.")
+    user_id = user.id if user is not None else None
+    api_key_id = api_key.id if api_key is not None else None
+    actor_id = user_id or api_key_id
+    if actor_id is None:  # pragma: no cover - checked above
+        raise ValueError("A chat run needs an actor.")
+    public_view = api_key is not None
+    grant_ids = [str(g) for g in grant.grant_ids] if grant is not None else []
 
     history = await load_history(db, conversation.id)
     user_message = Message(conversation_id=conversation.id, role="user", content=content)
@@ -91,13 +133,15 @@ async def stream_reply(
 
     run = Run(
         conversation_id=conversation.id,
-        user_id=user.id,
+        user_id=user_id,
+        api_key_id=api_key_id,
         agent_id=agent.id,
         agent_version_id=version.id,
         status="running",
         config_snapshot={
             **base_config(version),
-            "grant_ids": [str(g) for g in grant.grant_ids],
+            "grant_ids": grant_ids,
+            **({"channel": "public"} if public_view else {}),
         },
     )
     db.add(run)
@@ -105,32 +149,48 @@ async def stream_reply(
     await db.refresh(run)
 
     scopes = await scopes_for(db, version.id)
-    session_factory = get_sessionmaker()
+    # The stream opens its own sessions, so they carry the tenant with them.
+    session_factory = scoped_session_factory(tenant_id)
     runner = AgentRunner(gateway=LLMGateway(db), session_factory=session_factory)
     outcome = RunOutcome()
     saved = False
+    assistant_id: uuid.UUID | None = None
+    snapshot: dict[str, Any] = {}
 
     try:
-        yield sse("start", {"run_id": str(run.id), "message_id": str(user_message.id)})
+        yield (
+            "start",
+            {
+                "run_id": str(run.id),
+                "message_id": str(user_message.id),
+                "conversation_id": str(conversation.id),
+            },
+        )
 
         async for event in runner.stream(
             run_id=run.id,
             agent_id=agent.id,
             version=version,
-            user_id=user.id,
+            user_id=actor_id,
             scopes=scopes,
             thread_id=conversation.id,
             text=content,
             history=history,
             outcome=outcome,
         ):
-            yield sse(event["event"], event["data"])
+            name = event["event"]
+            data = event["data"]
+            if public_view:
+                data = _public_event(name, data)
+                if data is None:
+                    continue
+            yield name, data
     except Exception as exc:  # defensive: the runner converts its own errors
         log.exception("Chat stream failed for conversation %s", conversation.id)
         outcome.error = str(exc)
-        yield sse("error", {"code": "run_failed", "message": "The run failed. Try again."})
+        yield "error", {"code": "run_failed", "message": "The run failed. Try again."}
     finally:
-        # 2. Persist the answer, the trace and the usage even if the client left.
+        # Persist the answer, the trace and the usage even if the client left.
         async with session_factory() as session:
             assistant = Message(
                 conversation_id=conversation.id,
@@ -142,6 +202,7 @@ async def stream_reply(
             )
             session.add(assistant)
             await session.flush()
+            assistant_id = assistant.id
             saved = True
 
             stored_run = await session.get(Run, run.id)
@@ -155,7 +216,8 @@ async def stream_reply(
 
             await usage.record(
                 session,
-                user_id=user.id,
+                user_id=user_id,
+                api_key_id=api_key_id,
                 agent_id=agent.id,
                 run_id=run.id,
                 prompt_tokens=outcome.prompt_tokens,
@@ -164,14 +226,53 @@ async def stream_reply(
             )
             await session.commit()
 
-            await quota.record_tokens(
-                user.id, agent.id, outcome.prompt_tokens + outcome.completion_tokens
-            )
-            if outcome.error and not outcome.text:
-                await quota.release_message(user.id, agent.id)
-            snapshot = await quota.snapshot(session, user.id, grant)
+            if api_key is not None:
+                tokens = outcome.prompt_tokens + outcome.completion_tokens
+                await quota.record_public_tokens(tenant_id, api_key.id, agent.id, tokens)
+                if outcome.error and not outcome.text:
+                    await quota.release_public_message(tenant_id, api_key.id, agent.id)
+                snapshot = await quota.public_snapshot(session, api_key)
+            elif user is not None and grant is not None:
+                await quota.record_tokens(
+                    user.id, agent.id, outcome.prompt_tokens + outcome.completion_tokens
+                )
+                if outcome.error and not outcome.text:
+                    await quota.release_message(user.id, agent.id)
+                snapshot = await quota.snapshot(session, user.id, grant)
 
     if saved:
-        yield sse("quota", snapshot)
+        yield "quota", snapshot
         if not outcome.error:
-            yield sse("done", {"run_id": str(run.id)})
+            yield (
+                "done",
+                {
+                    "run_id": str(run.id),
+                    "message_id": str(assistant_id) if assistant_id else None,
+                    "conversation_id": str(conversation.id),
+                },
+            )
+
+
+async def stream_reply(
+    *,
+    db: AsyncSession,
+    user: User | None = None,
+    api_key: ApiKey | None = None,
+    conversation: Conversation,
+    agent: Agent,
+    version: AgentVersion,
+    grant: EffectiveGrant | None = None,
+    content: str,
+) -> AsyncIterator[str]:
+    """Run the agent and emit SSE frames. The final message is saved in a finally block."""
+    async for event, data in stream_events(
+        db=db,
+        user=user,
+        api_key=api_key,
+        conversation=conversation,
+        agent=agent,
+        version=version,
+        grant=grant,
+        content=content,
+    ):
+        yield sse(event, data)

@@ -14,6 +14,8 @@ interface UiMessage {
   content: string
   citations?: Citation[]
   tools?: { name: string; state: 'running' | 'done'; preview?: string }[]
+  feedback?: string
+  feedbackNote?: string
 }
 
 interface PreviewSource {
@@ -32,6 +34,7 @@ const agents = ref<GrantedAgent[]>([])
 const messages = ref<UiMessage[]>([])
 const input = ref('')
 const error = ref('')
+const notFound = ref(false)
 const quota = ref<QuotaSnapshot | null>(null)
 const loading = ref(true)
 const scroller = ref<HTMLElement | null>(null)
@@ -47,6 +50,8 @@ function toUi(message: components['schemas']['ChatMessageOut']): UiMessage {
     role: message.role === 'assistant' ? 'assistant' : 'user',
     content: message.content,
     citations: message.citations,
+    feedback: message.feedback,
+    feedbackNote: message.feedback_note,
     tools: (message.tool_calls || []).map((call) => ({
       name: String((call as { name?: string }).name ?? 'tool'),
       state: 'done' as const,
@@ -131,7 +136,7 @@ onMounted(async () => {
       }
     }
   } catch {
-    error.value = 'This conversation is not available.'
+    notFound.value = true
     loading.value = false
     return
   }
@@ -192,6 +197,9 @@ async function submit() {
     onQuota: (snapshot) => {
       quota.value = snapshot
     },
+    onDone: (payload) => {
+      if (payload.message_id) reply.id = payload.message_id
+    },
     onError: (code, message) => {
       error.value =
         code === 'access_revoked'
@@ -229,7 +237,7 @@ const warning = computed(() => quotaWarning(quota.value))
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar :title="conversation?.title || 'Chat'">
+              <UDashboardNavbar :title="conversation?.title || (notFound ? 'Conversation not found' : 'Chat')">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -252,58 +260,81 @@ const warning = computed(() => quotaWarning(quota.value))
     <template #body>
       <div ref="scroller" class="h-full overflow-y-auto">
         <div class="mx-auto w-full max-w-3xl space-y-5 p-4 pb-8">
-          <UAlert
-            v-if="warning"
-            :color="quotaState === 'full' ? 'error' : 'warning'"
-            variant="soft"
-            icon="i-lucide-gauge"
-            :description="warning"
-          />
-
           <div v-if="loading" class="flex justify-center py-10">
             <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-muted" />
           </div>
 
-          <div
-            v-else-if="!messages.length"
-            class="rounded-lg border border-dashed p-8 text-center text-sm text-muted"
-          >
-            Send the first message to start.
+          <div v-else-if="notFound" class="flex justify-center py-16">
+            <div class="w-full max-w-lg rounded-lg border border-dashed p-8 text-center">
+              <UIcon name="i-lucide-message-square-text" class="mx-auto size-8 text-muted" />
+              <h2 class="mt-3 text-base font-semibold">Conversation not found</h2>
+              <p class="mt-1 text-sm text-muted">
+                This conversation does not exist, or you cannot open it.
+              </p>
+              <UButton
+                class="mt-4"
+                color="neutral"
+                variant="soft"
+                to="/chat"
+                label="Back to chat"
+              />
+            </div>
           </div>
 
-          <ChatMessage
-            v-for="(message, index) in messages"
-            :key="message.id"
-            :role="message.role"
-            :content="message.content"
-            :citations="message.citations"
-            :tools="message.tools"
-            :streaming="streaming && index === messages.length - 1 && message.role === 'assistant'"
-            :last="!streaming && index === messages.length - 1 && message.role === 'assistant'"
-            @preview="openCitation"
-            @regenerate="regenerate"
-          />
-
-          <div
-            v-if="error"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-error/30 bg-error/5 p-3"
-          >
-            <span class="text-sm text-error">{{ error }}</span>
-            <UButton
-              v-if="lastQuestion && !streaming"
-              icon="i-lucide-rotate-ccw"
-              label="Retry"
-              color="error"
+          <template v-else>
+            <UAlert
+              v-if="warning"
+              :color="quotaState === 'full' ? 'error' : 'warning'"
               variant="soft"
-              size="xs"
-              @click="regenerate"
+              icon="i-lucide-gauge"
+              :description="warning"
             />
-          </div>
+
+            <div
+              v-if="!messages.length"
+              class="rounded-lg border border-dashed p-8 text-center text-sm text-muted"
+            >
+              Send the first message to start.
+            </div>
+
+            <ChatMessage
+              v-for="(message, index) in messages"
+              :key="message.id"
+              :role="message.role"
+              :content="message.content"
+              :citations="message.citations"
+              :tools="message.tools"
+              :streaming="streaming && index === messages.length - 1 && message.role === 'assistant'"
+              :last="!streaming && index === messages.length - 1 && message.role === 'assistant'"
+              :conversation-id="conversationId"
+              :message-id="message.id"
+              :feedback="message.feedback"
+              :feedback-note="message.feedbackNote"
+              @preview="openCitation"
+              @regenerate="regenerate"
+            />
+
+            <div
+              v-if="error"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-error/30 bg-error/5 p-3"
+            >
+              <span class="text-sm text-error">{{ error }}</span>
+              <UButton
+                v-if="lastQuestion && !streaming"
+                icon="i-lucide-rotate-ccw"
+                label="Retry"
+                color="error"
+                variant="soft"
+                size="xs"
+                @click="regenerate"
+              />
+            </div>
+          </template>
         </div>
       </div>
     </template>
 
-    <template #footer>
+    <template v-if="!notFound" #footer>
       <div class="mx-auto w-full max-w-3xl p-4">
         <UChatPrompt
           v-model="input"

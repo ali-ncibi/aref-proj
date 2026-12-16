@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.config import settings
+from app.core.tenant import current_tenant
 from app.schemas import DocumentProgress
 from app.workers.queue import get_pool
 
@@ -26,15 +27,21 @@ log = logging.getLogger(__name__)
 STAGES = ("queued", "reading", "marking", "indexing")
 
 
-def progress_key(document_id: uuid.UUID) -> str:
-    return f"ingest:progress:{document_id}"
+def progress_key(document_id: uuid.UUID, tenant_id: uuid.UUID | None = None) -> str:
+    """One key per document, inside its tenant so a read cannot cross over."""
+    tenant = tenant_id or current_tenant()
+    return f"ingest:{tenant or 'none'}:progress:{document_id}"
 
 
-async def write(document_id: uuid.UUID, fields: dict[str, Any]) -> None:
+async def write(
+    document_id: uuid.UUID, fields: dict[str, Any], tenant_id: uuid.UUID | None = None
+) -> None:
     try:
         pool = await get_pool()
         await pool.set(
-            progress_key(document_id), json.dumps(fields), ex=settings.ingest_progress_ttl
+            progress_key(document_id, tenant_id),
+            json.dumps(fields),
+            ex=settings.ingest_progress_ttl,
         )
     except Exception as exc:  # progress must never fail an ingest
         log.debug("could not save ingest progress for %s: %s", document_id, exc)
@@ -101,6 +108,8 @@ class IngestProgress:
 
     def __init__(self, document_id: uuid.UUID) -> None:
         self.document_id = document_id
+        # The parse thread has no request context, so keep the tenant here.
+        self.tenant_id = current_tenant()
         self._lock = threading.Lock()
         self._state: dict[str, Any] = {"stage": "queued", "started_at": time.time()}
         try:
@@ -117,6 +126,8 @@ class IngestProgress:
         if loop is None or loop.is_closed():
             return
         try:
-            asyncio.run_coroutine_threadsafe(write(self.document_id, payload), loop)
+            asyncio.run_coroutine_threadsafe(
+                write(self.document_id, payload, self.tenant_id), loop
+            )
         except RuntimeError:  # the loop closed between the check and the call
             pass

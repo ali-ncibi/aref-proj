@@ -46,6 +46,49 @@ async def _run_or_404(db, run_id: uuid.UUID) -> EvalRun:
     return run
 
 
+def _run_out(run: EvalRun, stats: dict[str, int] | None = None) -> EvalRunOut:
+    out = EvalRunOut.model_validate(run)
+    if stats:
+        out = out.model_copy(update=stats)
+    return out
+
+
+async def _run_stats(db, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
+    """Answer correctness and retrieval hit counts for a page of runs."""
+    if not run_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(
+                EvalResult.run_id,
+                func.count(EvalResult.id)
+                .filter(EvalResult.correct.is_not(None))
+                .label("scored"),
+                func.count(EvalResult.id)
+                .filter(EvalResult.correct.is_(True))
+                .label("correct"),
+                func.count(EvalResult.id)
+                .filter(EvalResult.retrieval_hit.is_not(None))
+                .label("retrieval_total"),
+                func.count(EvalResult.id)
+                .filter(EvalResult.retrieval_hit.is_(True))
+                .label("retrieval_hits"),
+            )
+            .where(EvalResult.run_id.in_(run_ids))
+            .group_by(EvalResult.run_id)
+        )
+    ).all()
+    return {
+        row.run_id: {
+            "scored": int(row.scored),
+            "correct": int(row.correct),
+            "retrieval_total": int(row.retrieval_total),
+            "retrieval_hits": int(row.retrieval_hits),
+        }
+        for row in rows
+    }
+
+
 @router.get("/questions", response_model=list[EvalQuestionOut])
 async def list_questions(
     agent_id: uuid.UUID, admin: AdminUser, db: DbSession, lang: str = "en"
@@ -81,6 +124,7 @@ async def create_question(
         agent_id=body.agent_id,
         lang=body.lang,
         text=body.text.strip(),
+        reference_answer=body.reference_answer.strip(),
         selected=True,
         expected_document_id=body.expected_document_id,
         expect_absent=body.expect_absent,
@@ -103,6 +147,8 @@ async def update_question(
         )
     if body.text is not None:
         question.text = body.text.strip()
+    if body.reference_answer is not None:
+        question.reference_answer = body.reference_answer.strip()
     if body.selected is not None:
         question.selected = body.selected
     # An explicit null clears the document, so check which fields were sent.
@@ -168,8 +214,9 @@ async def list_runs(
             .offset(offset)
         )
     ).all()
+    stats = await _run_stats(db, [row.id for row in rows])
     return EvalRunPage(
-        items=[EvalRunOut.model_validate(row) for row in rows],
+        items=[_run_out(row, stats.get(row.id)) for row in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -222,7 +269,7 @@ async def start_run(body: EvalRunCreate, admin: AdminUser, db: DbSession) -> Eva
     await db.commit()
     await db.refresh(run)
     await enqueue_evaluation(run.id)
-    return EvalRunOut.model_validate(run)
+    return _run_out(run)
 
 
 @router.get("/runs/{run_id}", response_model=EvalRunOut)
@@ -231,7 +278,8 @@ async def get_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRun
     if run.status == "running":
         await recover_stale_runs(await get_pool(), run.agent_id)
         await db.refresh(run)
-    return EvalRunOut.model_validate(run)
+    stats = await _run_stats(db, [run.id])
+    return _run_out(run, stats.get(run.id))
 
 
 @router.post("/runs/{run_id}/stop", response_model=EvalRunOut)
@@ -243,7 +291,8 @@ async def stop_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRu
         await db.refresh(run)
         if run.status == "running":
             await pool.set(stop_key(run_id), "1", ex=60 * 60 * 24)
-    return EvalRunOut.model_validate(run)
+    stats = await _run_stats(db, [run.id])
+    return _run_out(run, stats.get(run.id))
 
 
 @router.get("/runs/{run_id}/results", response_model=EvalResultPage)

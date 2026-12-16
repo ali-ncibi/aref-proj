@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import logging
+import math
+import re
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from arq.connections import ArqRedis
+from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy import select
 
 from app.agents.runner import AgentRunner, RunOutcome
@@ -27,8 +32,208 @@ from app.db.session import get_sessionmaker
 from app.llm.gateway import LLMGateway
 from app.services import usage
 from app.services.chat import scopes_for
+from app.workers.queue import open_row_scope, scoped_session
 
 log = logging.getLogger(__name__)
+
+_CITATION_MARK = re.compile(r"\[\s*\d+(?:\s*[,;]\s*\d+)*\s*\]")
+_NUMBER = re.compile(r"[-+]?\(?[$€£]?\d[\d,]*(?:\.\d+)?\)?")
+JUDGE_PROMPT = (
+    "You grade answers for a document question-answering test. Compare the candidate answer "
+    "with the reference answer. Ignore citation markers like [1], formatting, and extra "
+    "explanation. The candidate is correct when it states the same key fact, number, entity, "
+    "or conclusion as the reference answer. Different wording is fine. A missing key fact or a "
+    "wrong number is not correct. Reply with exactly PASS or FAIL on the first line, followed "
+    "by one short sentence that explains why."
+)
+
+
+@dataclass
+class CorrectnessResult:
+    correct: bool | None = None
+    method: str = ""
+    reason: str = ""
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    error: str | None = None
+
+
+def _strip_citations(text: str) -> str:
+    return _CITATION_MARK.sub(" ", text)
+
+
+def normalize_answer(text: str) -> str:
+    """Compare wording without case, citation markers, markdown or extra spaces."""
+    text = _strip_citations(text).lower()
+    for old, new in (("–", "-"), ("—", "-"), ("’", "'"), ("“", '"'), ("”", '"')):
+        text = text.replace(old, new)
+    text = re.sub(r"[*_`#]+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.strip(" .,;:")
+
+
+def numbers_in(text: str) -> list[Decimal]:
+    values: list[Decimal] = []
+    for match in _NUMBER.finditer(_strip_citations(text)):
+        raw = match.group(0)
+        negative = raw.startswith("-") or (raw.startswith("(") and raw.endswith(")"))
+        token = raw.strip("()+-$€£").replace(",", "")
+        try:
+            value = Decimal(token)
+        except InvalidOperation:
+            continue
+        values.append(-value if negative else value)
+    return values
+
+
+def is_numeric_reference(reference: str) -> bool:
+    """A short answer that is only a number, money or a percent."""
+    text = _strip_citations(reference).strip().lower()
+    if not text or len(text) > 80:
+        return False
+    text = text.replace("$", "").replace("€", "").replace("£", "")
+    text = re.sub(r"\b(?:usd|million|billion|thousand|percent|mn|bn|m|b|k)\b", "", text)
+    text = text.replace("%", "").replace(",", "")
+    text = re.sub(r"\s+", "", text)
+    return bool(text) and bool(re.fullmatch(r"[+-]?\(?\d+(?:\.\d+)?\)?", text))
+
+
+def check_numeric(reference: str, answer: str) -> CorrectnessResult:
+    expected = numbers_in(reference)
+    actual = numbers_in(answer)
+    if not expected:
+        return CorrectnessResult(None, "", "The reference answer has no number to compare.")
+    for value in expected:
+        if not any(
+            math.isclose(float(value), float(candidate), rel_tol=1e-4, abs_tol=1e-6)
+            for candidate in actual
+        ):
+            return CorrectnessResult(
+                False,
+                "numeric",
+                f"The answer does not contain the reference number {format(value, 'f')}.",
+            )
+    reason = (
+        "The answer contains the reference number."
+        if len(expected) == 1
+        else "The answer contains all reference numbers."
+    )
+    return CorrectnessResult(True, "numeric", reason)
+
+
+def parse_verdict(text: str) -> tuple[bool, str]:
+    """Read PASS or FAIL from the first line of the answer check."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if not lines:
+        return False, "The answer check returned no verdict."
+    first = lines[0].strip(" \t*#>-")
+    match = re.match(r"^\b(PASS|FAIL)\b\s*[:\-–]?\s*(.*)$", first, re.I)
+    if match:
+        correct = match.group(1).upper() == "PASS"
+        reason = match.group(2).strip()
+    else:
+        correct = first.lower().startswith("pass")
+        reason = first
+    if not reason and len(lines) > 1:
+        reason = lines[1]
+    if not reason:
+        reason = (
+            "The answer matches the reference answer."
+            if correct
+            else "The answer does not match the reference answer."
+        )
+    return correct, reason[:500]
+
+
+def _message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            block if isinstance(block, str) else str(block.get("text", ""))
+            for block in content
+            if isinstance(block, (str, dict))
+        )
+    return str(content or "")
+
+
+async def check_with_model(
+    gateway: LLMGateway,
+    model_name: str | None,
+    *,
+    question: str,
+    reference: str,
+    answer: str,
+) -> CorrectnessResult:
+    try:
+        model = await gateway.chat_model(
+            model_name=model_name or None, temperature=0, max_tokens=300
+        )
+        response = await model.ainvoke(
+            [
+                SystemMessage(content=JUDGE_PROMPT),
+                HumanMessage(
+                    content=(
+                        f"Question: {question}\n\nReference answer: {reference}\n\n"
+                        f"Candidate answer: {answer}"
+                    )
+                ),
+            ]
+        )
+    except Exception as exc:
+        log.exception("answer check failed")
+        return CorrectnessResult(
+            None,
+            "model",
+            "",
+            error=f"Could not check the answer against the reference answer: {exc}"[:1000],
+        )
+    text = _message_text(response.content).strip()
+    if not text:
+        return CorrectnessResult(
+            None, "model", "", error="The answer check returned no verdict."
+        )
+    correct, reason = parse_verdict(text)
+    meta = getattr(response, "usage_metadata", None) or {}
+    return CorrectnessResult(
+        correct=correct,
+        method="model",
+        reason=reason,
+        prompt_tokens=int(meta.get("input_tokens") or 0),
+        completion_tokens=int(meta.get("output_tokens") or 0),
+    )
+
+
+async def check_correctness(
+    gateway: LLMGateway,
+    model_name: str | None,
+    *,
+    question: str,
+    reference: str,
+    answer: str,
+) -> CorrectnessResult:
+    """Check an answer against its reference answer, cheapest check first."""
+    reference = reference.strip()
+    answer = answer.strip()
+    if not reference or not answer:
+        return CorrectnessResult()
+    if normalize_answer(answer) == normalize_answer(reference):
+        return CorrectnessResult(
+            True, "exact", "The answer matches the reference answer exactly."
+        )
+    if is_numeric_reference(reference):
+        return check_numeric(reference, answer)
+    return await check_with_model(
+        gateway, model_name, question=question, reference=reference, answer=answer
+    )
+
+
+def retrieval_hit(
+    expected_document_id: uuid.UUID | None, retrieved_documents: list[str]
+) -> bool | None:
+    if expected_document_id is None:
+        return None
+    return str(expected_document_id) in {str(item) for item in retrieved_documents}
 
 
 def answer_error(
@@ -71,17 +276,20 @@ async def touch(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
 
 
 async def recover_stale_runs(
-    redis: ArqRedis | None, agent_id: uuid.UUID | None = None
+    redis: ArqRedis | None,
+    agent_id: uuid.UUID | None = None,
+    tenant_id: uuid.UUID | None = None,
 ) -> int:
     """Close evaluations whose worker died. Their saved results stay.
 
     A run is stale when it says 'running', has no heartbeat in Redis, and its
     updated_at is older than the stale limit. A live worker refreshes the
     heartbeat after every question, so a slow question is not cut short.
+
+    A cron passes the tenant. A request keeps the scope it already has.
     """
-    session_factory = get_sessionmaker()
     closed = 0
-    async with session_factory() as db:
+    async with scoped_session(tenant_id) as db:
         stmt = select(EvalRun).where(EvalRun.status == "running")
         if agent_id is not None:
             stmt = stmt.where(EvalRun.agent_id == agent_id)
@@ -118,10 +326,12 @@ def _rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
     """Run the selected questions one by one. Safe to call once per run."""
     session_factory = get_sessionmaker()
-    async with session_factory() as db:
-        run = await db.get(EvalRun, run_id)
+    async with scoped_session() as db:
+        run = await open_row_scope(db, EvalRun, run_id)
         if run is None or run.status != "running":
             return
+        # Every later session names this tenant, because the job has no request.
+        tenant_id = run.tenant_id
         agent = await db.get(Agent, run.agent_id)
         version = await db.scalar(
             select(AgentVersion)
@@ -198,8 +408,11 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
 
         started = time.monotonic()
         outcome = RunOutcome()
+        correct: bool | None = None
+        score_method = ""
+        score_reason = ""
         try:
-            async with session_factory() as db:
+            async with scoped_session(tenant_id) as db:
                 runner = AgentRunner(gateway=LLMGateway(db), session_factory=session_factory)
                 history_run = Run(
                     user_id=user_id,
@@ -226,20 +439,43 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                 ):
                     pass
 
+                runner_error = outcome.error
                 # An agent with documents must cite them, or the answer is not
                 # useful. An absent-fact question is the other way round.
-                outcome.error = answer_error(
+                citation_error = answer_error(
                     expect_absent=question.expect_absent,
                     text=outcome.text,
                     citations=outcome.citations,
                     has_scopes=bool(scopes),
-                    error=outcome.error,
+                    error=runner_error,
+                )
+                correctness = CorrectnessResult()
+                if not runner_error:
+                    correctness = await check_correctness(
+                        LLMGateway(db),
+                        version.model or None,
+                        question=question.text,
+                        reference=question.reference_answer,
+                        answer=outcome.text,
+                    )
+                outcome.prompt_tokens += correctness.prompt_tokens
+                outcome.completion_tokens += correctness.completion_tokens
+                outcome.error = citation_error or correctness.error
+                correct = correctness.correct
+                score_method = correctness.method
+                score_reason = correctness.reason
+                passed = (
+                    bool(outcome.text.strip())
+                    and not outcome.error
+                    and correct is not False
                 )
 
                 stored = await db.get(Run, history_run_id)
                 if stored is not None:
-                    stored.status = "failed" if outcome.error else "succeeded"
-                    stored.error = outcome.error
+                    stored.status = "failed" if not passed else "succeeded"
+                    stored.error = outcome.error or (
+                        score_reason if correct is False else None
+                    )
                     stored.prompt_tokens = outcome.prompt_tokens
                     stored.completion_tokens = outcome.completion_tokens
                     stored.embedding_tokens = outcome.embedding_tokens
@@ -259,12 +495,13 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
             log.exception("evaluation %s question %s failed", run_id, question.id)
             outcome.error = str(exc)[:1000]
 
+        retrieval = retrieval_hit(question.expected_document_id, outcome.retrieved_documents)
         duration_ms = int((time.monotonic() - started) * 1000)
         tools = [{"name": name} for name in _tool_names(outcome.tool_calls)]
         answer = outcome.text.strip()
-        ok = bool(answer) and not outcome.error
+        ok = bool(answer) and not outcome.error and correct is not False
 
-        async with session_factory() as db:
+        async with scoped_session(tenant_id) as db:
             stored_run = await db.get(EvalRun, run_id)
             if stored_run is None or stored_run.status != "running":
                 # The run was closed while this question was running: keep the
@@ -276,8 +513,13 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     run_id=run_id,
                     question_id=question.id,
                     question=question.text,
+                    reference_answer=question.reference_answer,
                     answer=outcome.text,
                     ok=ok,
+                    correct=correct,
+                    score_method=score_method,
+                    score_reason=score_reason,
+                    retrieval_hit=retrieval,
                     duration_ms=duration_ms,
                     tools=tools,
                     citations=_rows(outcome.citations),
@@ -293,7 +535,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
         await touch(run_id, redis)
         stopped = bool(redis is not None and await redis.exists(stop_key(run_id)))
 
-    async with session_factory() as db:
+    async with scoped_session(tenant_id) as db:
         stored_run = await db.get(EvalRun, run_id)
         # Do not reopen a run that the recovery step already closed.
         if stored_run is not None and stored_run.status == "running":

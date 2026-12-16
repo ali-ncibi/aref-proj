@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.rbac import AdminUser, DbSession
+from app.core.rbac import DbSession, StaffUser
 from app.schemas import AdminHealthOut, HealthCheck
 from app.workers.queue import WORKER_HEALTH_KEY, get_pool
 
@@ -42,7 +42,7 @@ def queue_state(queued: int, wait: int) -> tuple[bool, str]:
 
 
 @router.get("/health", response_model=AdminHealthOut)
-async def system_health(admin: AdminUser, db: DbSession) -> AdminHealthOut:
+async def system_health(admin: StaffUser, db: DbSession) -> AdminHealthOut:
     checks = [HealthCheck(name="API", ok=True, detail="The API answers requests.")]
 
     start = time.monotonic()

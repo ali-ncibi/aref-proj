@@ -1,27 +1,11 @@
-"""Each search format maps its reply to title, url and content."""
-
-from types import SimpleNamespace
-from typing import Any
+"""Each search vendor maps its reply to title, url and content."""
 
 from app.agents.tools.web_search import (
     _parse_brave,
     _parse_searxng,
     _parse_serper,
     _parse_tavily,
-    search_format,
 )
-
-
-def _provider(extra: dict[str, Any] | None) -> Any:
-    return SimpleNamespace(extra=extra or {})
-
-
-def test_default_format_is_tavily() -> None:
-    assert search_format(_provider(None)) == "tavily"
-
-
-def test_format_from_provider_extra() -> None:
-    assert search_format(_provider({"format": "searxng"})) == "searxng"
 
 
 def test_tavily_shape() -> None:

@@ -29,7 +29,7 @@ def _return(pool):
 async def test_the_state_of_each_document_is_read(monkeypatch) -> None:
     document_id = uuid.uuid4()
     raw = '{"stage": "reading", "page": 60, "total_pages": 160, "started_at": 1}'
-    pool = FakePool({f"ingest:progress:{document_id}": raw})
+    pool = FakePool({ingest_progress.progress_key(document_id): raw})
     monkeypatch.setattr(ingest_progress, "get_pool", _return(pool))
 
     found = await ingest_progress.read_many([document_id, uuid.uuid4()])
@@ -54,7 +54,7 @@ async def test_the_state_is_saved_with_a_limit(monkeypatch) -> None:
 
     await ingest_progress.write(document_id, {"stage": "reading", "page": 20})
 
-    key = f"ingest:progress:{document_id}"
+    key = ingest_progress.progress_key(document_id)
     assert key in pool.saved
     assert '"page": 20' in pool.saved[key]
 

@@ -23,11 +23,13 @@ class Settings(BaseSettings):
     # Secrets
     secret_key: str = "dev-secret-change-me"
     encryption_key: str = "dev-encryption-key-change-me"
-    license_public_key: str = ""
 
     # Data stores
-    database_url: str = "postgresql+asyncpg://aref:aref@localhost:5432/aref"
+    # The app connects as aref_app, which row-level security applies to.
+    database_url: str = "postgresql+asyncpg://aref_app:aref@localhost:5432/aref"
+    # Migrations and backfills need the owner.
     database_url_sync: str = "postgresql+psycopg://aref:aref@localhost:5432/aref"
+    app_db_password: str = "aref"
     redis_url: str = "redis://localhost:6379/0"
 
     s3_endpoint: str = "http://localhost:8333"
@@ -47,25 +49,15 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
 
-    # OIDC
-    oidc_issuer: str = ""
-    oidc_client_id: str = ""
-    oidc_client_secret: str = ""
-    oidc_redirect_url: str = "http://localhost:8080/api/auth/oidc/callback"
-    oidc_admin_group: str = "aref-admins"
-    oidc_scope: str = "openid email profile"
+    # Sign-in through an identity provider is set per tenant; this only holds
+    # the cookie and the time the browser may wait at the provider.
     oidc_state_cookie: str = "aref_oidc_state"
-    # How long a sign-in may wait at the identity provider.
     oidc_state_ttl: int = 600
-
-    # Search
-    searxng_endpoint: str = "http://searxng:8080/search"
 
     # Runtime defaults
     vector_dim: int = 1536
-    default_model: str = "gpt-4o-mini"
     default_temperature: float = 0.2
-    default_step_cap: int = 8
+    default_step_cap: int = 15
     max_output_tokens: int = 1024
     # Rows in one page of the admin lists. The UI reads this too, and it is also
     # the largest page the API answers.
@@ -100,14 +92,25 @@ class Settings(BaseSettings):
     # Retrieval and the agent tools
     rag_rrf_k: int = 60
     rag_pool: int = 4
-    rag_max_searches: int = 2
+    rag_default_top_k: int = 10
+    rag_company_boost: float = 1.5
+    rag_max_searches: int = 5
     rag_max_terms: int = 12
+    # Reranker tuning. The vendor, URL, model, key and pacing come from the
+    # reranker row in Admin -> Providers, never from this file.
+    rag_rerank_candidates: int = 40
+    rag_rerank_timeout: float = 10.0
+    rag_rerank_max_retries: int = 2
     read_url_timeout: int = 15
     read_url_max_bytes: int = 2_000_000
     read_url_max_chars: int = 6000
     read_url_max_redirects: int = 5
     office_max_chars: int = 200_000
     preview_snippet_chars: int = 600
+
+    # Public API keys
+    public_key_prefix: str = "aref_pk_"
+    public_rate_limit_per_minute: int = 30
 
     # Connectors
     drive_timeout: int = 60

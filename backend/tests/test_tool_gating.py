@@ -26,9 +26,9 @@ pytestmark = pytest.mark.skipif(
 
 
 class FakeGateway:
-    """Only the search provider lookup is needed to build tool sets."""
+    """Only the provider row lookup is needed to build tool sets."""
 
-    async def search_provider(self) -> Any:
+    async def provider_row(self, kind: str) -> Any:
         return None
 
 
@@ -130,4 +130,11 @@ async def test_calculator_is_off_until_declared(env: Env) -> None:
 
     await declare(env, "calculator")
     assert await build(env, with_scopes=False) == {"calculator"}
+
+
+async def test_web_search_is_offered_until_declared(env: Env) -> None:
+    assert "web_search" not in await build(env, with_scopes=False)
+
+    await declare(env, "web_search")
+    assert await build(env, with_scopes=False) == {"web_search"}
 

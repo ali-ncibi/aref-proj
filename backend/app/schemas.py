@@ -99,9 +99,131 @@ class GrantSummary(BaseModel):
     expires_at: datetime | None = None
 
 
+# --- public API keys -------------------------------------------------------
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    allowed_origins: list[str] = Field(default_factory=list)
+    rate_limit_per_minute: int = Field(
+        default=settings.public_rate_limit_per_minute, ge=1, le=100000
+    )
+    daily_message_limit: int | None = Field(default=None, ge=0)
+    monthly_token_limit: int | None = Field(default=None, ge=0)
+    expires_at: datetime | None = None
+
+
+class ApiKeyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    allowed_origins: list[str] | None = None
+    rate_limit_per_minute: int | None = Field(default=None, ge=1, le=100000)
+    daily_message_limit: int | None = Field(default=None, ge=0)
+    monthly_token_limit: int | None = Field(default=None, ge=0)
+    expires_at: datetime | None = None
+    is_active: bool | None = None
+
+
+class ApiKeyOut(BaseModel):
+    id: uuid.UUID
+    agent_id: uuid.UUID
+    name: str
+    prefix: str
+    previous_prefix: str | None = None
+    previous_key_expires_at: datetime | None = None
+    allowed_origins: list[str] = Field(default_factory=list)
+    rate_limit_per_minute: int
+    daily_message_limit: int | None = None
+    monthly_token_limit: int | None = None
+    expires_at: datetime | None = None
+    is_active: bool
+    last_used_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+    messages_used_today: int = 0
+    tokens_used_this_month: int = 0
+
+
+class ApiKeyCreated(ApiKeyOut):
+    # The full key is returned once, at create or rotate time. Store it now.
+    key: str
+
+
+class ApiKeyRotate(BaseModel):
+    overlap_minutes: int = Field(default=1440, ge=1, le=43200)
+
+
+class PublicAgentOut(BaseModel):
+    # Stable across key rotation, so browsers keep the same chat storage.
+    key_id: uuid.UUID
+    name: str
+    description: str = ""
+
+
+class PublicCitation(BaseModel):
+    title: str
+    page: int | None = None
+    snippet: str = ""
+    number: int | None = None
+
+
+class PublicChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=20000)
+    conversation_id: uuid.UUID | None = None
+    # False returns one JSON body. True streams server-sent events.
+    stream: bool = False
+
+
+class PublicQuota(BaseModel):
+    messages_used_today: int | None = None
+    messages_limit: int | None = None
+    tokens_used_this_month: int | None = None
+    tokens_limit: int | None = None
+    expires_at: datetime | None = None
+
+
+class PublicChatResponse(BaseModel):
+    conversation_id: uuid.UUID
+    run_id: uuid.UUID | None = None
+    message_id: uuid.UUID | None = None
+    answer: str
+    citations: list[PublicCitation] = Field(default_factory=list)
+    quota: PublicQuota | None = None
+
+
+class PublicFeedbackUpdate(BaseModel):
+    feedback: Literal["up", "down", "none"]
+    note: str = Field(default="", max_length=2000)
+
+
+class PublicFeedbackOut(BaseModel):
+    feedback: str = ""
+    feedback_note: str = ""
+
+
+class PublicMessage(BaseModel):
+    id: uuid.UUID
+    role: Literal["user", "assistant"]
+    content: str
+    citations: list[PublicCitation] = Field(default_factory=list)
+    feedback: str = ""
+
+
+class PublicConversationOut(BaseModel):
+    id: uuid.UUID
+    messages: list[PublicMessage] = Field(default_factory=list)
+
+
+class TenantSummary(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+
+
 class MeOut(BaseModel):
     user: UserOut
     grants: list[GrantSummary]
+    tenant: TenantSummary | None = None
+    is_platform_admin: bool = False
 
 
 # --- providers ------------------------------------------------------------
@@ -110,41 +232,41 @@ class MeOut(BaseModel):
 class ProviderOut(ORMModel):
     id: uuid.UUID
     kind: str
-    name: str
+    vendor: str
     base_url: str
     model: str
     embedding_dim: int | None = None
-    # USD per 1M tokens, used by the cost report for the default LLM and embedding providers.
+    # USD per 1M tokens, used by the cost report for the LLM and embedding rows.
     input_price: float | None = None
     output_price: float | None = None
-    is_default: bool
     has_api_key: bool = False
-    extra: dict[str, Any] = Field(default_factory=dict)
-
-
-class ProviderCreate(BaseModel):
-    kind: Literal["llm", "embedding", "search"]
-    name: str
-    base_url: str = ""
-    model: str = ""
-    api_key: str | None = None
-    embedding_dim: int | None = None
-    input_price: float | None = Field(default=None, ge=0)
-    output_price: float | None = Field(default=None, ge=0)
-    is_default: bool = True
+    configured: bool = False
+    missing: list[str] = Field(default_factory=list)
     extra: dict[str, Any] = Field(default_factory=dict)
 
 
 class ProviderUpdate(BaseModel):
-    name: str | None = None
+    vendor: str | None = None
     base_url: str | None = None
     model: str | None = None
     api_key: str | None = None
-    embedding_dim: int | None = None
+    embedding_dim: int | None = Field(default=None, ge=1)
     input_price: float | None = Field(default=None, ge=0)
     output_price: float | None = Field(default=None, ge=0)
-    is_default: bool | None = None
     extra: dict[str, Any] | None = None
+
+
+class ProviderVendorOut(BaseModel):
+    id: str
+    label: str
+    base_url: str = ""
+    default_model: str = ""
+
+
+class ProviderKindOut(BaseModel):
+    kind: str
+    label: str
+    vendors: list[ProviderVendorOut] = Field(default_factory=list)
 
 
 # --- knowledge ------------------------------------------------------------
@@ -276,6 +398,7 @@ class EvalQuestionOut(ORMModel):
     agent_id: uuid.UUID
     lang: str
     text: str
+    reference_answer: str = ""
     selected: bool
     expected_document_id: uuid.UUID | None = None
     expect_absent: bool = False
@@ -286,12 +409,14 @@ class EvalQuestionCreate(BaseModel):
     agent_id: uuid.UUID
     lang: Literal["en", "fr"] = "en"
     text: str = Field(min_length=1, max_length=2000)
+    reference_answer: str = Field(default="", max_length=4000)
     expected_document_id: uuid.UUID | None = None
     expect_absent: bool = False
 
 
 class EvalQuestionUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=2000)
+    reference_answer: str | None = Field(default=None, max_length=4000)
     selected: bool | None = None
     expected_document_id: uuid.UUID | None = None
     expect_absent: bool | None = None
@@ -306,8 +431,13 @@ class EvalSelectionUpdate(BaseModel):
 class EvalResultOut(ORMModel):
     id: uuid.UUID
     question: str
+    reference_answer: str = ""
     answer: str
     ok: bool
+    correct: bool | None = None
+    score_method: str = ""
+    score_reason: str = ""
+    retrieval_hit: bool | None = None
     duration_ms: int
     tools: list[dict[str, Any]] = Field(default_factory=list)
     citations: list[dict[str, Any]] = Field(default_factory=list)
@@ -337,6 +467,12 @@ class EvalRunOut(ORMModel):
     total: int
     succeeded: int
     failed: int
+    # Results with a reference answer that received a correctness verdict.
+    scored: int = 0
+    correct: int = 0
+    # Results with an expected document and whether that document was retrieved.
+    retrieval_total: int = 0
+    retrieval_hits: int = 0
     error: str | None = None
     started_at: datetime
     finished_at: datetime | None = None
@@ -441,6 +577,9 @@ class AgentVersionOut(ORMModel):
     max_tokens: int
     step_cap: int
     published_at: datetime | None = None
+    created_at: datetime
+    tools: list[AgentToolOut] = Field(default_factory=list)
+    knowledge_bases: list[KbScope] = Field(default_factory=list)
 
 
 class AgentOut(ORMModel):
@@ -481,6 +620,11 @@ class AgentUpdate(BaseModel):
     tools: list[AgentToolOut] | None = None
     knowledge_bases: list[KbScope] | None = None
     private_conversations: bool | None = None
+
+
+class AgentVersionRestore(BaseModel):
+    # Publish the restored content at once, or only load it into the draft.
+    publish: bool = False
 
 
 class PlaygroundRequest(BaseModel):
@@ -597,7 +741,14 @@ class ChatMessageOut(ORMModel):
     content: str
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     citations: list[Citation] = Field(default_factory=list)
+    feedback: str = ""
+    feedback_note: str = ""
     created_at: datetime
+
+
+class MessageFeedbackUpdate(BaseModel):
+    feedback: Literal["up", "down", "none"]
+    note: str = Field(default="", max_length=2000)
 
 
 class ConversationDetail(ConversationOut):
@@ -610,9 +761,11 @@ class AdminConversationOut(BaseModel):
     title: str
     agent_id: uuid.UUID
     agent_name: str
-    user_id: uuid.UUID
+    # Public API conversations have no internal user, only an API key.
+    user_id: uuid.UUID | None = None
     user_name: str
     user_email: str
+    api_key_name: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -706,14 +859,3 @@ class AdminHealthOut(BaseModel):
     checks: list[HealthCheck]
 
 
-class LicenseOut(BaseModel):
-    company: str = ""
-    expires_at: datetime | None = None
-    seats: int | None = None
-    features: dict[str, Any] = Field(default_factory=dict)
-    verified: bool = False
-    verified_at: datetime | None = None
-
-
-class LicenseUpdate(BaseModel):
-    license_file: str

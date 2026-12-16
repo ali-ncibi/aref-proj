@@ -32,7 +32,7 @@ BUILTIN_TOOLS = [
     BuiltinToolOut(
         name="web_search",
         label="Web search",
-        description="Searches the public web through the default search provider.",
+        description="Searches the public web through the web search provider.",
     ),
     BuiltinToolOut(
         name="calculator",

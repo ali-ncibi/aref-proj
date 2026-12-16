@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.run_config import EVALUATION_FIELD, EVALUATION_VALUE
 from app.db.models import ProviderConfig, Run, UsageEvent, User
 
-# (input price, output price) per 1M tokens, or None when the default provider has no prices.
+# (input price, output price) per 1M tokens, or None when the LLM row has no prices.
 LLMPrices = tuple[float, float] | None
-# USD per 1M input tokens, or None when the default embedding provider has no price.
+# USD per 1M input tokens, or None when the embedding row has no price.
 EmbeddingPrice = float | None
 Prices = tuple[LLMPrices, EmbeddingPrice]
 
@@ -25,11 +25,13 @@ async def record(
     prompt_tokens: int,
     completion_tokens: int,
     embedding_tokens: int = 0,
+    api_key_id: uuid.UUID | None = None,
 ) -> None:
     total = prompt_tokens + completion_tokens + embedding_tokens
     db.add(
         UsageEvent(
             user_id=user_id,
+            api_key_id=api_key_id,
             agent_id=agent_id,
             run_id=run_id,
             prompt_tokens=prompt_tokens,
@@ -66,12 +68,11 @@ def _filtered(
 
 
 async def _prices(db: AsyncSession) -> Prices:
-    """Prices of the default LLM and embedding providers, in USD per 1M tokens."""
+    """Prices of the LLM and embedding provider rows, in USD per 1M tokens."""
     llm_row = (
         await db.execute(
             select(ProviderConfig.input_price, ProviderConfig.output_price)
             .where(ProviderConfig.kind == "llm")
-            .order_by(ProviderConfig.is_default.desc(), ProviderConfig.created_at.asc())
             .limit(1)
         )
     ).first()
@@ -83,7 +84,6 @@ async def _prices(db: AsyncSession) -> Prices:
         await db.execute(
             select(ProviderConfig.input_price)
             .where(ProviderConfig.kind == "embedding")
-            .order_by(ProviderConfig.is_default.desc(), ProviderConfig.created_at.asc())
             .limit(1)
         )
     ).first()

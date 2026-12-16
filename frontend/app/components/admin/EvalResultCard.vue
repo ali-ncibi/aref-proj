@@ -36,6 +36,7 @@ watch(
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 const rendered = computed(() => md.render(props.result.answer || ''))
 const duration = computed(() => `${(props.result.duration_ms / 1000).toFixed(1)} s`)
+const referenceAnswer = computed(() => props.result.reference_answer?.trim() ?? '')
 const citations = computed(() => props.result.citations ?? [])
 const tools = computed(() =>
   (props.result.tools ?? [])
@@ -55,6 +56,13 @@ function citationLabel(citation: Record<string, unknown>) {
 function citationPage(citation: Record<string, unknown>) {
   const page = citation.page
   return typeof page === 'number' ? `— page ${page}` : ''
+}
+
+function checkLabel(method: string) {
+  if (method === 'exact') return 'Exact match'
+  if (method === 'numeric') return 'Numeric match'
+  if (method === 'model') return 'Model check'
+  return method
 }
 
 async function rate(value: 'up' | 'down') {
@@ -118,6 +126,47 @@ async function saveNotes() {
         v-html="rendered"
       />
       <p v-else class="text-sm text-muted">No answer.</p>
+
+      <div v-if="referenceAnswer" class="rounded border border-default p-2 text-xs">
+        <p class="font-medium text-muted">Reference answer</p>
+        <p class="mt-1 whitespace-pre-wrap break-words">{{ referenceAnswer }}</p>
+      </div>
+
+      <div
+        v-if="typeof props.result.correct === 'boolean'"
+        class="flex flex-wrap items-center gap-2 text-xs"
+      >
+        <UBadge :color="props.result.correct ? 'success' : 'error'" variant="subtle" size="sm">
+          {{ props.result.correct ? 'correct' : 'wrong' }}
+        </UBadge>
+        <span v-if="props.result.score_method" class="text-muted">
+          {{ checkLabel(props.result.score_method) }}
+        </span>
+        <span v-if="props.result.score_reason" class="text-muted">
+          {{ props.result.score_reason }}
+        </span>
+      </div>
+      <p v-else-if="referenceAnswer" class="text-xs text-muted">
+        Correctness was not scored for this answer.
+      </p>
+
+      <div
+        v-if="typeof props.result.retrieval_hit === 'boolean'"
+        class="flex flex-wrap items-center gap-2 text-xs"
+      >
+        <UBadge
+          :color="props.result.retrieval_hit ? 'success' : 'warning'"
+          variant="subtle"
+          size="sm"
+        >
+          retrieval {{ props.result.retrieval_hit ? 'hit' : 'miss' }}
+        </UBadge>
+        <span class="text-muted">
+          Expected document
+          {{ props.result.retrieval_hit ? 'was' : 'was not' }} retrieved.
+        </span>
+      </div>
+
       <p v-if="props.result.error" class="text-sm text-red-700 dark:text-red-400">
         {{ props.result.error }}
       </p>

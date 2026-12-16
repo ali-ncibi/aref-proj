@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.tenant import current_tenant
 from app.db.models import AuditEvent
 
 
@@ -10,6 +11,7 @@ async def record(
 ) -> AuditEvent:
     """Add one admin action to the log. The caller commits."""
     event = AuditEvent(
+        tenant_id=current_tenant(),
         actor_email=actor_email,
         action=action,
         target=target[:300],

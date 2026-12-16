@@ -27,6 +27,7 @@ from app.schemas import (
     AgentToolOut,
     AgentUpdate,
     AgentVersionOut,
+    AgentVersionRestore,
     KbScope,
     PlaygroundRequest,
     PlaygroundResult,
@@ -38,6 +39,7 @@ from app.services import quota, usage
 from app.services.chat import scopes_for
 from app.services.grants import resolve_grant
 from app.services.quota import QuotaError
+from app.services.tenant_limits import TenantLimitReached, check_agent_room
 
 router = APIRouter(prefix="/agents")
 
@@ -50,6 +52,37 @@ async def _agent_or_404(db, agent_id: uuid.UUID) -> Agent:
             detail={"code": "not_found", "message": "Agent not found."},
         )
     return agent
+
+
+async def _copy_tools_and_scopes(
+    db, source_id: uuid.UUID, target_id: uuid.UUID
+) -> None:
+    for tool in (
+        await db.scalars(select(AgentTool).where(AgentTool.agent_version_id == source_id))
+    ).all():
+        db.add(
+            AgentTool(
+                agent_version_id=target_id,
+                name=tool.name,
+                kind=tool.kind,
+                config=dict(tool.config or {}),
+            )
+        )
+    for scope in (
+        await db.scalars(
+            select(AgentKnowledgeBase).where(
+                AgentKnowledgeBase.agent_version_id == source_id
+            )
+        )
+    ).all():
+        db.add(
+            AgentKnowledgeBase(
+                agent_version_id=target_id,
+                knowledge_base_id=scope.knowledge_base_id,
+                category_id=scope.category_id,
+            )
+        )
+    await db.flush()
 
 
 async def _new_version(
@@ -71,30 +104,7 @@ async def _new_version(
     db.add(version)
     await db.flush()
     if base is not None:
-        for tool in (
-            await db.scalars(select(AgentTool).where(AgentTool.agent_version_id == base.id))
-        ).all():
-            db.add(
-                AgentTool(
-                    agent_version_id=version.id,
-                    name=tool.name,
-                    kind=tool.kind,
-                    config=tool.config,
-                )
-            )
-        for scope in (
-            await db.scalars(
-                select(AgentKnowledgeBase).where(AgentKnowledgeBase.agent_version_id == base.id)
-            )
-        ).all():
-            db.add(
-                AgentKnowledgeBase(
-                    agent_version_id=version.id,
-                    knowledge_base_id=scope.knowledge_base_id,
-                    category_id=scope.category_id,
-                )
-            )
-        await db.flush()
+        await _copy_tools_and_scopes(db, base.id, version.id)
     return version
 
 
@@ -111,21 +121,56 @@ async def _draft(db, agent: Agent) -> AgentVersion:
 
 async def _detail(db, agent: Agent) -> AgentDetail:
     draft = await _draft(db, agent)
-    tools = (
-        await db.scalars(select(AgentTool).where(AgentTool.agent_version_id == draft.id))
-    ).all()
-    scopes = (
-        await db.scalars(
-            select(AgentKnowledgeBase).where(AgentKnowledgeBase.agent_version_id == draft.id)
-        )
-    ).all()
-    versions = (
+    version_rows = (
         await db.scalars(
             select(AgentVersion)
             .where(AgentVersion.agent_id == agent.id)
             .order_by(AgentVersion.version.desc())
         )
     ).all()
+    version_ids = [row.id for row in version_rows]
+    version_tools: dict[uuid.UUID, list[AgentToolOut]] = {}
+    version_scopes: dict[uuid.UUID, list[KbScope]] = {}
+    if version_ids:
+        for tool in (
+            await db.scalars(
+                select(AgentTool)
+                .where(AgentTool.agent_version_id.in_(version_ids))
+                .order_by(AgentTool.name)
+            )
+        ).all():
+            version_tools.setdefault(tool.agent_version_id, []).append(
+                AgentToolOut.model_validate(tool)
+            )
+        for scope in (
+            await db.scalars(
+                select(AgentKnowledgeBase)
+                .where(AgentKnowledgeBase.agent_version_id.in_(version_ids))
+                .order_by(AgentKnowledgeBase.knowledge_base_id)
+            )
+        ).all():
+            version_scopes.setdefault(scope.agent_version_id, []).append(
+                KbScope(
+                    knowledge_base_id=scope.knowledge_base_id,
+                    category_id=scope.category_id,
+                )
+            )
+    versions = [
+        AgentVersionOut(
+            id=row.id,
+            version=row.version,
+            prompt=row.prompt,
+            model=row.model,
+            temperature=row.temperature,
+            max_tokens=row.max_tokens,
+            step_cap=row.step_cap,
+            published_at=row.published_at,
+            created_at=row.created_at,
+            tools=version_tools.get(row.id, []),
+            knowledge_bases=version_scopes.get(row.id, []),
+        )
+        for row in version_rows
+    ]
     return AgentDetail(
         id=agent.id,
         name=agent.name,
@@ -140,13 +185,39 @@ async def _detail(db, agent: Agent) -> AgentDetail:
         temperature=draft.temperature,
         max_tokens=draft.max_tokens,
         step_cap=draft.step_cap,
-        tools=[AgentToolOut.model_validate(tool) for tool in tools],
-        knowledge_bases=[
-            KbScope(knowledge_base_id=s.knowledge_base_id, category_id=s.category_id)
-            for s in scopes
-        ],
-        versions=[AgentVersionOut.model_validate(v) for v in versions],
+        tools=version_tools.get(draft.id, []),
+        knowledge_bases=version_scopes.get(draft.id, []),
+        versions=versions,
     )
+
+
+async def _apply_version(db, draft: AgentVersion, source: AgentVersion) -> None:
+    """Copy one version's full configuration into the editable draft."""
+    draft.prompt = source.prompt
+    draft.model = source.model
+    draft.temperature = source.temperature
+    draft.max_tokens = source.max_tokens
+    draft.step_cap = source.step_cap
+    await db.flush()
+    await db.execute(delete(AgentTool).where(AgentTool.agent_version_id == draft.id))
+    await db.execute(
+        delete(AgentKnowledgeBase).where(AgentKnowledgeBase.agent_version_id == draft.id)
+    )
+    await _copy_tools_and_scopes(db, source.id, draft.id)
+
+
+async def _publish_draft(
+    db, agent: Agent, draft: AgentVersion, admin_id: uuid.UUID
+) -> None:
+    if not draft.prompt.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "empty_prompt", "message": "Add a system prompt before publishing."},
+        )
+    draft.published_at = datetime.now(UTC)
+    agent.published_version_id = draft.id
+    agent.status = "published"
+    await _new_version(db, agent, draft, admin_id)
 
 
 @router.get("", response_model=list[AgentOut])
@@ -157,6 +228,13 @@ async def list_agents(admin: AdminUser, db: DbSession) -> list[AgentOut]:
 
 @router.post("", response_model=AgentDetail, status_code=201)
 async def create_agent(body: AgentCreate, admin: AdminUser, db: DbSession) -> AgentDetail:
+    try:
+        await check_agent_room(db)
+    except TenantLimitReached as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "limit_reached", "message": exc.message},
+        ) from exc
     agent = Agent(name=body.name, description=body.description, created_by=admin.id)
     db.add(agent)
     await db.flush()
@@ -237,19 +315,38 @@ async def update_agent(
     return await _detail(db, agent)
 
 
+@router.post("/{agent_id}/versions/{version_id}/restore", response_model=AgentDetail)
+async def restore_version(
+    agent_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: AgentVersionRestore,
+    admin: AdminUser,
+    db: DbSession,
+) -> AgentDetail:
+    agent = await _agent_or_404(db, agent_id)
+    source = await db.get(AgentVersion, version_id)
+    if source is None or source.agent_id != agent.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Agent version not found."},
+        )
+    draft = await _draft(db, agent)
+    if source.id != draft.id:
+        await _apply_version(db, draft, source)
+    if body.publish:
+        await _publish_draft(db, agent, draft, admin.id)
+    await db.commit()
+    await db.refresh(agent)
+    if body.publish:
+        invalidate(agent.id)
+    return await _detail(db, agent)
+
+
 @router.post("/{agent_id}/publish", response_model=AgentDetail)
 async def publish_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
     agent = await _agent_or_404(db, agent_id)
     draft = await _draft(db, agent)
-    if not draft.prompt.strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "empty_prompt", "message": "Add a system prompt before publishing."},
-        )
-    draft.published_at = datetime.now(UTC)
-    agent.published_version_id = draft.id
-    agent.status = "published"
-    await _new_version(db, agent, draft, admin.id)
+    await _publish_draft(db, agent, draft, admin.id)
     await db.commit()
     await db.refresh(agent)
     invalidate(agent.id)

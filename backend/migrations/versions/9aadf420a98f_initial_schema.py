@@ -61,24 +61,6 @@ def upgrade() -> None:
         sa.UniqueConstraint("name"),
     )
     op.create_table(
-        "license",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("company", sa.String(length=300), nullable=False),
-        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("seats", sa.Integer(), nullable=True),
-        sa.Column("features", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("verified", sa.Boolean(), nullable=False),
-        sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("raw", sa.Text(), nullable=False),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_table(
         "provider_config",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("kind", sa.String(length=16), nullable=False),
@@ -524,7 +506,6 @@ def downgrade() -> None:
     op.drop_index("ix_chunk_embedding_hnsw", table_name="chunk")
     op.drop_table("user")
     op.drop_table("provider_config")
-    op.drop_table("license")
     op.drop_table("knowledge_base")
     op.drop_table("group")
     # ### end Alembic commands ###

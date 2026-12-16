@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.models import Chunk, Document
-from app.db.session import get_sessionmaker
 from app.ingestion.chunkers import split
 from app.ingestion.parsers import parse
 from app.llm.embeddings import embed_texts
@@ -17,7 +16,7 @@ from app.llm.gateway import LLMGateway
 from app.services import ingest_progress, pdf_preview
 from app.services import usage as usage_service
 from app.services.storage import Storage
-from app.workers.queue import enqueue_ingest
+from app.workers.queue import enqueue_ingest, open_row_scope, scoped_session
 
 log = logging.getLogger(__name__)
 
@@ -43,8 +42,9 @@ def _piece_reporter(progress: ingest_progress.IngestProgress):
 async def ingest_document(document_id: uuid.UUID) -> None:
     """Parse, chunk and embed one document. Safe to run twice."""
     storage = Storage()
-    async with get_sessionmaker()() as db:
-        document = await db.get(Document, document_id)
+    async with scoped_session() as db:
+        # The row names the tenant; every query after this one stays inside it.
+        document = await open_row_scope(db, Document, document_id)
         if document is None:
             log.warning("document %s no longer exists", document_id)
             return

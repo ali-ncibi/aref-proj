@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -14,6 +15,7 @@ from app.schemas import (
     ConversationDetail,
     ConversationOut,
     ConversationUpdate,
+    MessageFeedbackUpdate,
     SendMessageRequest,
 )
 from app.services import quota
@@ -121,6 +123,45 @@ async def get_conversation(
         agent_name=agent.name if agent else "",
         messages=[ChatMessageOut.model_validate(row) for row in messages],
     )
+
+
+@router.patch(
+    "/conversations/{conversation_id}/messages/{message_id}/feedback",
+    response_model=ChatMessageOut,
+)
+async def set_message_feedback(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    body: MessageFeedbackUpdate,
+    user: CurrentUser,
+    db: DbSession,
+) -> ChatMessageOut:
+    conversation = await _own_conversation(db, conversation_id, user.id)
+    message = await db.get(Message, message_id)
+    if message is None or message.conversation_id != conversation.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Message not found."},
+        )
+    if message.role != "assistant":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "not_answer", "message": "Only answers can get feedback."},
+        )
+    if body.feedback == "none":
+        message.feedback = ""
+        message.feedback_note = ""
+        message.feedback_by = None
+        message.feedback_at = None
+    else:
+        message.feedback = body.feedback
+        # The note only explains a bad answer.
+        message.feedback_note = body.note.strip() if body.feedback == "down" else ""
+        message.feedback_by = user.id
+        message.feedback_at = datetime.now(UTC)
+    await db.commit()
+    await db.refresh(message)
+    return ChatMessageOut.model_validate(message)
 
 
 @router.post("/conversations/{conversation_id}/messages")

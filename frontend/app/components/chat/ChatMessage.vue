@@ -9,6 +9,10 @@ const props = defineProps<{
   tools?: { name: string; state: 'running' | 'done'; preview?: string }[]
   streaming?: boolean
   last?: boolean
+  conversationId?: string
+  messageId?: string
+  feedback?: string
+  feedbackNote?: string
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +43,26 @@ function onContentClick(event: MouseEvent) {
 }
 
 const copied = ref(false)
+const feedback = ref(props.feedback ?? '')
+const feedbackNote = ref(props.feedbackNote ?? '')
+const savingFeedback = ref(false)
+const api = useApi()
+const toast = useToast()
+
+const canRate = computed(
+  () =>
+    props.role === 'assistant' &&
+    Boolean(props.conversationId && props.messageId) &&
+    !props.messageId?.startsWith('local-'),
+)
+
+watch(
+  () => [props.messageId, props.feedback, props.feedbackNote] as const,
+  ([, value, note]) => {
+    feedback.value = value ?? ''
+    feedbackNote.value = note ?? ''
+  },
+)
 
 async function copyAnswer() {
   try {
@@ -48,6 +72,39 @@ async function copyAnswer() {
   } catch {
     // The clipboard can be blocked; the answer stays selectable.
   }
+}
+
+async function saveFeedback(value: 'up' | 'down' | 'none', successTitle?: string) {
+  if (!canRate.value || savingFeedback.value) return
+  savingFeedback.value = true
+  try {
+    const saved = await api<{ feedback: string; feedback_note: string }>(
+      `/conversations/${props.conversationId}/messages/${props.messageId}/feedback`,
+      {
+        method: 'PATCH',
+        body: {
+          feedback: value,
+          note: value === 'down' ? feedbackNote.value : '',
+        },
+      },
+    )
+    feedback.value = saved.feedback
+    feedbackNote.value = saved.feedback_note ?? ''
+    if (successTitle) toast.add({ title: successTitle, color: 'success' })
+  } catch {
+    toast.add({ title: 'Could not save the feedback', color: 'error' })
+  } finally {
+    savingFeedback.value = false
+  }
+}
+
+function rateAnswer(value: 'up' | 'down') {
+  return saveFeedback(feedback.value === value ? 'none' : value)
+}
+
+function saveFeedbackNote() {
+  if (feedback.value !== 'down') return
+  return saveFeedback('down', 'Feedback saved')
 }
 </script>
 
@@ -125,6 +182,41 @@ async function copyAnswer() {
           variant="ghost"
           size="xs"
           @click="emit('regenerate')"
+        />
+        <template v-if="canRate">
+          <UButton
+            icon="i-lucide-thumbs-up"
+            size="xs"
+            :color="feedback === 'up' ? 'success' : 'neutral'"
+            :variant="feedback === 'up' ? 'soft' : 'ghost'"
+            aria-label="Good answer"
+            :loading="savingFeedback"
+            @click="rateAnswer('up')"
+          />
+          <UButton
+            icon="i-lucide-thumbs-down"
+            size="xs"
+            :color="feedback === 'down' ? 'error' : 'neutral'"
+            :variant="feedback === 'down' ? 'soft' : 'ghost'"
+            aria-label="Bad answer"
+            :loading="savingFeedback"
+            @click="rateAnswer('down')"
+          />
+        </template>
+      </div>
+
+      <div v-if="canRate && feedback === 'down'" class="space-y-2">
+        <UTextarea
+          v-model="feedbackNote"
+          :rows="2"
+          class="w-full text-sm"
+          placeholder="What was wrong with this answer?"
+        />
+        <UButton
+          size="xs"
+          label="Save note"
+          :loading="savingFeedback"
+          @click="saveFeedbackNote"
         />
       </div>
     </div>

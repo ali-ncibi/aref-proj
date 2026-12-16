@@ -7,7 +7,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis
+from app.core.tenant import current_tenant
 from app.db.models import UsageEvent
+from app.services import tenant_limits
 from app.services.grants import EffectiveGrant
 
 
@@ -18,12 +20,25 @@ class QuotaError(Exception):
         self.message = message
 
 
+def _scope() -> str:
+    """The tenant of the current request. Keys stay apart per tenant."""
+    return str(current_tenant() or "none")
+
+
 def message_key(user_id: uuid.UUID, agent_id: uuid.UUID) -> str:
-    return f"quota:msg:{user_id}:{agent_id}:{datetime.now(UTC):%Y-%m-%d}"
+    return f"quota:{_scope()}:msg:{user_id}:{agent_id}:{datetime.now(UTC):%Y-%m-%d}"
+
+
+def public_message_key(tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID) -> str:
+    return f"quota:{tenant_id}:pub:msg:{key_id}:{agent_id}:{datetime.now(UTC):%Y-%m-%d}"
+
+
+def public_token_key(tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID) -> str:
+    return f"quota:{tenant_id}:pub:tokens:{key_id}:{agent_id}:{datetime.now(UTC):%Y-%m}"
 
 
 def token_key(user_id: uuid.UUID, agent_id: uuid.UUID) -> str:
-    return f"quota:tokens:{user_id}:{agent_id}:{datetime.now(UTC):%Y-%m}"
+    return f"quota:{_scope()}:tokens:{user_id}:{agent_id}:{datetime.now(UTC):%Y-%m}"
 
 
 async def _redis_get(key: str) -> int | None:
@@ -70,6 +85,10 @@ async def tokens_used_this_month(db: AsyncSession, user_id: uuid.UUID, agent_id:
 
 async def precheck(db: AsyncSession, user_id: uuid.UUID, grant: EffectiveGrant) -> None:
     """Reject a run before it starts when the grant or its limits block it."""
+    try:
+        await tenant_limits.check_usage(db)
+    except tenant_limits.TenantLimitReached as exc:
+        raise QuotaError(exc.limit, exc.message) from exc
     if grant.expired:
         raise QuotaError("grant_expired", "Your access to this agent has expired.")
     if grant.daily_message_limit is not None:
@@ -112,6 +131,108 @@ async def record_tokens(user_id: uuid.UUID, agent_id: uuid.UUID, total: int) -> 
         await redis.expire(key, 60 * 60 * 24 * 40)
     except Exception:
         return
+
+
+async def public_messages_used_today(
+    db: AsyncSession, tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID
+) -> int:
+    cached = await _redis_get(public_message_key(tenant_id, key_id, agent_id))
+    if cached is not None:
+        return cached
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    count = await db.scalar(
+        select(func.count(UsageEvent.id)).where(
+            UsageEvent.api_key_id == key_id,
+            UsageEvent.agent_id == agent_id,
+            UsageEvent.created_at >= start,
+            UsageEvent.completion_tokens > 0,
+        )
+    )
+    return int(count or 0)
+
+
+async def public_tokens_used_this_month(
+    db: AsyncSession, tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID
+) -> int:
+    cached = await _redis_get(public_token_key(tenant_id, key_id, agent_id))
+    if cached is not None:
+        return cached
+    start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    total = await db.scalar(
+        select(func.coalesce(func.sum(UsageEvent.total_tokens), 0)).where(
+            UsageEvent.api_key_id == key_id,
+            UsageEvent.agent_id == agent_id,
+            UsageEvent.created_at >= start,
+        )
+    )
+    return int(total or 0)
+
+
+async def public_precheck(db: AsyncSession, key) -> None:
+    """Reject a public run when the tenant or the key reached a limit."""
+    try:
+        await tenant_limits.check_usage(db)
+    except tenant_limits.TenantLimitReached as exc:
+        raise QuotaError(exc.limit, exc.message) from exc
+    if key.daily_message_limit is not None:
+        used = await public_messages_used_today(db, key.tenant_id, key.id, key.agent_id)
+        if used >= key.daily_message_limit:
+            raise QuotaError(
+                "quota_messages", "This key reached its daily message limit."
+            )
+    if key.monthly_token_limit is not None:
+        used = await public_tokens_used_this_month(db, key.tenant_id, key.id, key.agent_id)
+        if used >= key.monthly_token_limit:
+            raise QuotaError("quota_tokens", "This key reached its monthly token limit.")
+
+
+async def reserve_public_message(
+    tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID
+) -> None:
+    try:
+        redis = get_redis()
+        key = public_message_key(tenant_id, key_id, agent_id)
+        await redis.incr(key)
+        await redis.expire(key, 60 * 60 * 48)
+    except Exception:
+        return
+
+
+async def release_public_message(
+    tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID
+) -> None:
+    try:
+        await get_redis().decr(public_message_key(tenant_id, key_id, agent_id))
+    except Exception:
+        return
+
+
+async def record_public_tokens(
+    tenant_id: uuid.UUID, key_id: uuid.UUID, agent_id: uuid.UUID, total: int
+) -> None:
+    if total <= 0:
+        return
+    try:
+        redis = get_redis()
+        key = public_token_key(tenant_id, key_id, agent_id)
+        await redis.incrby(key, total)
+        await redis.expire(key, 60 * 60 * 24 * 40)
+    except Exception:
+        return
+
+
+async def public_snapshot(db: AsyncSession, key) -> dict:
+    return {
+        "messages_used_today": await public_messages_used_today(
+            db, key.tenant_id, key.id, key.agent_id
+        ),
+        "messages_limit": key.daily_message_limit,
+        "tokens_used_this_month": await public_tokens_used_this_month(
+            db, key.tenant_id, key.id, key.agent_id
+        ),
+        "tokens_limit": key.monthly_token_limit,
+        "expires_at": key.expires_at.isoformat() if key.expires_at else None,
+    }
 
 
 async def snapshot(db: AsyncSession, user_id: uuid.UUID, grant: EffectiveGrant) -> dict:

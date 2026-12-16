@@ -8,6 +8,7 @@ import boto3
 from botocore.config import Config
 
 from app.core.config import settings
+from app.core.tenant import current_tenant
 
 
 class Storage:
@@ -56,8 +57,16 @@ class Storage:
 
 
 def document_key(document_id: uuid.UUID, filename: str) -> str:
+    """The object key of one file, under its tenant.
+
+    The tenant must be known: a key without one could point at another
+    company's file. The caller runs inside a tenant scope.
+    """
+    tenant_id = current_tenant()
+    if tenant_id is None:
+        raise RuntimeError("A document key needs the tenant of the current request.")
     safe = filename.replace("/", "_").replace("\\", "_")[:200]
-    return f"documents/{document_id}/{safe}"
+    return f"tenants/{tenant_id}/documents/{document_id}/{safe}"
 
 
 def new_document_id() -> uuid.UUID:

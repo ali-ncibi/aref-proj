@@ -40,7 +40,6 @@ export default defineNuxtConfig({
       ingestPollInterval: Number(read('INGEST_POLL_INTERVAL')),
       // Values of a new agent version, as the API makes them.
       agentDefaults: {
-        model: read('DEFAULT_MODEL'),
         temperature: Number(read('DEFAULT_TEMPERATURE')),
         maxTokens: Number(read('MAX_OUTPUT_TOKENS')),
         stepCap: Number(read('DEFAULT_STEP_CAP')),

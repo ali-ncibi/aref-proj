@@ -6,6 +6,8 @@ type UserOut = components['schemas']['UserOut']
 type AdminConversation = components['schemas']['AdminConversationOut']
 type AdminConversationDetail = components['schemas']['AdminConversationDetail']
 type AdminConversationPage = components['schemas']['AdminConversationPage']
+type ChatMessage = components['schemas']['ChatMessageOut']
+type DocumentRow = { id: string; title: string }
 
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
@@ -28,6 +30,21 @@ const transcriptOpen = computed({
   },
 })
 const opening = ref('')
+const documents = ref<DocumentRow[]>([])
+const questionOpen = ref(false)
+const questionBusy = ref(false)
+const questionDraft = reactive({
+  agentId: '',
+  lang: 'en' as 'en' | 'fr',
+  text: '',
+  reference: '',
+  expectedDocumentId: '',
+  expectAbsent: false,
+})
+const documentItems = computed(() => [
+  { label: 'No expected document', value: '' },
+  ...documents.value.map((doc) => ({ label: doc.title, value: doc.id })),
+])
 
 const agentOptions = computed(() => [
   { label: 'All agents', value: 'all' },
@@ -91,6 +108,57 @@ async function openConversation(item: AdminConversation) {
 
 function formatDate(value: string): string {
   return new Date(value).toLocaleString()
+}
+
+async function openQuestionModal(message: ChatMessage, index: number) {
+  const detail = selected.value
+  if (!detail) return
+  if (!documents.value.length) {
+    try {
+      documents.value = await api<DocumentRow[]>('/admin/documents')
+    } catch {
+      // The admin can still create a question without an expected document.
+    }
+  }
+  const messages = detail.messages ?? []
+  const previousUser = [...messages.slice(0, index)]
+    .reverse()
+    .find((item) => item.role === 'user')
+  const citedDocument = (message.citations ?? [])[0]?.document_id ?? ''
+  questionDraft.agentId = detail.agent_id
+  questionDraft.lang = 'en'
+  questionDraft.text = previousUser?.content.trim() ?? ''
+  questionDraft.reference = ''
+  questionDraft.expectedDocumentId = documents.value.some((doc) => doc.id === citedDocument)
+    ? citedDocument
+    : ''
+  questionDraft.expectAbsent = false
+  questionOpen.value = true
+}
+
+async function createQuestion() {
+  const text = questionDraft.text.trim()
+  if (!text || !questionDraft.agentId || questionBusy.value) return
+  questionBusy.value = true
+  try {
+    await api('/admin/evaluations/questions', {
+      method: 'POST',
+      body: {
+        agent_id: questionDraft.agentId,
+        lang: questionDraft.lang,
+        text,
+        reference_answer: questionDraft.reference.trim(),
+        expected_document_id: questionDraft.expectedDocumentId || null,
+        expect_absent: questionDraft.expectAbsent,
+      },
+    })
+    questionOpen.value = false
+    toast.add({ title: 'Added to evaluation questions', color: 'success' })
+  } catch {
+    toast.add({ title: 'Could not add the evaluation question', color: 'error' })
+  } finally {
+    questionBusy.value = false
+  }
 }
 
 onMounted(async () => {
@@ -168,7 +236,9 @@ watch(filters, () => loadConversations(true), { deep: true })
             <div class="min-w-0">
               <p class="truncate text-sm font-medium">{{ item.title || 'Untitled conversation' }}</p>
               <p class="text-xs text-muted">
-                {{ item.agent_name }} · {{ item.user_email }} · {{ formatDate(item.updated_at) }}
+                {{ item.agent_name }} ·
+                {{ item.api_key_name ? `Public API · ${item.api_key_name}` : item.user_email || 'Public API' }} ·
+                {{ formatDate(item.updated_at) }}
               </p>
             </div>
             <UButton
@@ -205,14 +275,53 @@ watch(filters, () => loadConversations(true), { deep: true })
     <template #body>
       <div v-if="selected" class="space-y-4">
         <p class="text-sm text-muted">
-          {{ selected.agent_name }} · {{ selected.user_email }} · {{ formatDate(selected.created_at) }}
+          {{ selected.agent_name }} ·
+          {{ selected.api_key_name ? `Public API · ${selected.api_key_name}` : selected.user_email || 'Public API' }} ·
+          {{ formatDate(selected.created_at) }}
         </p>
         <div v-if="!(selected.messages ?? []).length" class="text-sm text-muted">
           No messages yet.
         </div>
-        <div v-for="message in selected.messages ?? []" :key="message.id" class="space-y-1">
-          <p class="text-xs font-medium uppercase text-muted">{{ message.role }}</p>
+        <div
+          v-for="(message, index) in selected.messages ?? []"
+          :key="message.id"
+          class="space-y-1"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="text-xs font-medium uppercase text-muted">{{ message.role }}</p>
+            <UBadge
+              v-if="message.feedback === 'down'"
+              color="error"
+              variant="subtle"
+              size="sm"
+            >
+              bad answer
+            </UBadge>
+            <UBadge
+              v-else-if="message.feedback === 'up'"
+              color="success"
+              variant="subtle"
+              size="sm"
+            >
+              good answer
+            </UBadge>
+          </div>
           <p class="whitespace-pre-wrap text-sm">{{ message.content }}</p>
+          <p
+            v-if="message.feedback === 'down' && message.feedback_note"
+            class="rounded border border-error/30 bg-error/5 p-2 text-xs"
+          >
+            <span class="font-medium">User note:</span> {{ message.feedback_note }}
+          </p>
+          <UButton
+            v-if="message.role === 'assistant' && message.feedback === 'down'"
+            icon="i-lucide-clipboard-check"
+            label="Turn into evaluation question"
+            size="xs"
+            color="neutral"
+            variant="soft"
+            @click="openQuestionModal(message, index)"
+          />
           <div v-if="(message.tool_calls ?? []).length" class="flex flex-wrap gap-1">
             <UBadge
               v-for="(call, index) in message.tool_calls ?? []"
@@ -229,6 +338,58 @@ watch(filters, () => loadConversations(true), { deep: true })
     <template #footer>
       <div class="flex justify-end">
         <UButton color="neutral" variant="ghost" label="Close" @click="transcriptOpen = false" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="questionOpen" title="New evaluation question">
+    <template #body>
+      <div class="space-y-4">
+        <UFormField label="Question">
+          <UTextarea v-model="questionDraft.text" :rows="3" class="w-full" />
+        </UFormField>
+        <UFormField
+          label="Reference answer"
+          help="Correctness is scored against this answer. Leave it empty to check citations only."
+        >
+          <UTextarea v-model="questionDraft.reference" :rows="3" class="w-full" />
+        </UFormField>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <UFormField label="Expected document">
+            <USelect
+              v-model="questionDraft.expectedDocumentId"
+              :items="documentItems"
+              class="w-full"
+            />
+          </UFormField>
+          <UFormField label="Test language">
+            <USelect
+              v-model="questionDraft.lang"
+              :items="[
+                { label: 'English', value: 'en' },
+                { label: 'French', value: 'fr' },
+              ]"
+              class="w-full"
+            />
+          </UFormField>
+        </div>
+        <UCheckbox v-model="questionDraft.expectAbsent" label="Fact absent" />
+      </div>
+    </template>
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          label="Cancel"
+          @click="questionOpen = false"
+        />
+        <UButton
+          label="Add question"
+          :disabled="!questionDraft.text.trim()"
+          :loading="questionBusy"
+          @click="createQuestion"
+        />
       </div>
     </template>
   </UModal>

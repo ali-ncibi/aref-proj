@@ -26,7 +26,8 @@ from app.agents.tools.base import SYSTEM_DEFAULT, ToolContext
 from app.core.config import settings
 from app.db.models import AgentVersion, RunStep
 from app.llm.embeddings import embed_texts
-from app.llm.gateway import LLMGateway, ProviderNotConfigured
+from app.llm.errors import ProviderNotConfigured, RerankError
+from app.llm.gateway import LLMGateway
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ log = logging.getLogger(__name__)
 class RunOutcome:
     text: str = ""
     citations: list[dict[str, Any]] = field(default_factory=list)
+    # Every document that the tools returned to the model.
+    retrieved_documents: list[str] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -86,6 +89,12 @@ def prompt_for(prompt: str | None, question: str) -> str:
     base = (prompt or SYSTEM_DEFAULT).strip()
     language = language_rule(detect_language(question))
     return f"{base}\n\n{language}"
+
+
+def _fail(outcome: RunOutcome, message: str, code: str) -> dict[str, Any]:
+    outcome.error = message
+    outcome.error_code = code
+    return {"event": "error", "data": {"code": code, "message": message}}
 
 
 class AgentRunner:
@@ -144,12 +153,7 @@ class AgentRunner:
                 version.model, version.temperature, version.max_tokens
             )
         except ProviderNotConfigured as exc:
-            outcome.error = f"{exc} Ask an admin to configure the providers."
-            outcome.error_code = "provider_missing"
-            yield {
-                "event": "error",
-                "data": {"code": "provider_missing", "message": outcome.error},
-            }
+            yield _fail(outcome, str(exc), "provider_missing")
             return
 
         ctx = ToolContext(
@@ -284,18 +288,30 @@ class AgentRunner:
             if picked:
                 yield {"event": "citations", "data": {"items": picked}}
         except GraphRecursionError:
-            outcome.error = "The agent reached its step limit before it finished."
-            outcome.error_code = "step_limit"
-            yield {"event": "error", "data": {"code": "step_limit", "message": outcome.error}}
+            yield _fail(
+                outcome,
+                "The agent reached its step limit before it finished.",
+                "step_limit",
+            )
+        except (ProviderNotConfigured, RerankError) as exc:
+            log.warning("Run %s provider failure: %s", run_id, exc)
+            code = (
+                "provider_missing"
+                if isinstance(exc, ProviderNotConfigured)
+                else "provider_failure"
+            )
+            yield _fail(outcome, str(exc), code)
         except Exception as exc:
             log.exception("Run %s failed", run_id)
-            outcome.error = f"The model provider or agent runtime failed: {exc}"
-            outcome.error_code = "provider_failure"
-            yield {
-                "event": "error",
-                "data": {"code": "provider_failure", "message": outcome.error},
-            }
+            yield _fail(
+                outcome,
+                f"The model provider or agent runtime failed: {exc}",
+                "provider_failure",
+            )
         finally:
+            outcome.retrieved_documents = list(
+                dict.fromkeys(str(item["document_id"]) for item in ctx.candidates)
+            )
             duration = int((time.monotonic() - started) * 1000)
             log.info(
                 "run %s finished in %sms tokens=%s",

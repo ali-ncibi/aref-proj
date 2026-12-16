@@ -1,6 +1,17 @@
 import type { components } from '~/types/api'
 
-type Me = components['schemas']['MeOut']
+export interface SessionTenant {
+  id: string
+  slug: string
+  name: string
+}
+
+// The tenant and the platform flag come with /me. They are declared here as
+// well, so the page compiles before the generated API types catch up.
+type Me = components['schemas']['MeOut'] & {
+  tenant?: SessionTenant | null
+  is_platform_admin?: boolean
+}
 
 export function useSession() {
   const api = useApi()
@@ -10,6 +21,8 @@ export function useSession() {
   const user = computed(() => me.value?.user ?? null)
   const grants = computed(() => me.value?.grants ?? [])
   const isAdmin = computed(() => user.value?.role === 'admin')
+  const tenant = computed<SessionTenant | null>(() => me.value?.tenant ?? null)
+  const isPlatformAdmin = computed(() => me.value?.is_platform_admin === true)
 
   async function ensureLoaded(force = false) {
     if (loaded.value && !force) return me.value
@@ -42,5 +55,16 @@ export function useSession() {
     }
   }
 
-  return { me, user, grants, isAdmin, loaded, ensureLoaded, login, logout }
+  return {
+    me,
+    user,
+    grants,
+    tenant,
+    isAdmin,
+    isPlatformAdmin,
+    loaded,
+    ensureLoaded,
+    login,
+    logout,
+  }
 }

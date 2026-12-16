@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
-from app.db.models import Agent, Conversation, ConversationView, Message, User
+from app.db.models import Agent, ApiKey, Conversation, ConversationView, Message, User
 from app.schemas import (
     AdminConversationDetail,
     AdminConversationOut,
@@ -21,17 +21,26 @@ router = APIRouter()
 
 async def _visible(
     db, conversation_id: uuid.UUID
-) -> tuple[Conversation, Agent, User]:
+) -> tuple[Conversation, Agent, User | None, ApiKey | None]:
     """Load a conversation and the rows its viewer needs, or fail as not found."""
     conversation = await db.get(Conversation, conversation_id)
     agent = await db.get(Agent, conversation.agent_id) if conversation else None
-    user = await db.get(User, conversation.user_id) if conversation else None
-    if conversation is None or agent is None or user is None or agent.private_conversations:
+    user = (
+        await db.get(User, conversation.user_id)
+        if conversation is not None and conversation.user_id is not None
+        else None
+    )
+    key = (
+        await db.get(ApiKey, conversation.api_key_id)
+        if conversation is not None and conversation.api_key_id is not None
+        else None
+    )
+    if conversation is None or agent is None or agent.private_conversations:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "not_found", "message": "Conversation not found."},
         )
-    return conversation, agent, user
+    return conversation, agent, user, key
 
 
 @router.get("/conversations", response_model=AdminConversationPage)
@@ -91,9 +100,10 @@ async def list_conversations(
     ) or 0
     rows = (
         await db.execute(
-            select(Conversation, Agent.name, User.name, User.email)
+            select(Conversation, Agent.name, User.name, User.email, ApiKey.name)
             .join(Agent, Agent.id == Conversation.agent_id)
-            .join(User, User.id == Conversation.user_id)
+            .outerjoin(User, User.id == Conversation.user_id)
+            .outerjoin(ApiKey, ApiKey.id == Conversation.api_key_id)
             .where(*visible)
             .order_by(Conversation.updated_at.desc())
             .limit(limit)
@@ -108,12 +118,13 @@ async def list_conversations(
                 agent_id=conversation.agent_id,
                 agent_name=agent_name,
                 user_id=conversation.user_id,
-                user_name=user_name,
-                user_email=user_email,
+                user_name=user_name or "",
+                user_email=user_email or "",
+                api_key_name=api_key_name,
                 created_at=conversation.created_at,
                 updated_at=conversation.updated_at,
             )
-            for conversation, agent_name, user_name, user_email in rows
+            for conversation, agent_name, user_name, user_email, api_key_name in rows
         ],
         total=total,
         total_including_private=total_including_private,
@@ -127,7 +138,7 @@ async def list_conversations(
 async def get_conversation(
     conversation_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> AdminConversationDetail:
-    conversation, agent, user = await _visible(db, conversation_id)
+    conversation, agent, user, key = await _visible(db, conversation_id)
     messages = (
         await db.scalars(
             select(Message)
@@ -135,14 +146,16 @@ async def get_conversation(
             .order_by(Message.created_at, Message.id)
         )
     ).all()
+    owner_label = user.email if user is not None else "public-api"
     detail = AdminConversationDetail(
         id=conversation.id,
         title=conversation.title,
         agent_id=conversation.agent_id,
         agent_name=agent.name,
         user_id=conversation.user_id,
-        user_name=user.name,
-        user_email=user.email,
+        user_name=user.name if user is not None else "",
+        user_email=user.email if user is not None else "",
+        api_key_name=key.name if key is not None else None,
         created_at=conversation.created_at,
         updated_at=conversation.updated_at,
         messages=[ChatMessageOut.model_validate(row) for row in messages],
@@ -154,7 +167,7 @@ async def get_conversation(
             conversation_id=conversation.id,
             conversation_title=conversation.title,
             agent_name=agent.name,
-            owner_email=user.email,
+            owner_email=owner_label,
         )
     )
     await db.commit()

@@ -7,6 +7,11 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
+// A company that uses SSO is known from the link, or from the answer to the sign-in.
+const ssoTenant = ref(String(route.query.tenant ?? ''))
+const ssoHref = computed(() =>
+  ssoTenant.value ? `/api/auth/oidc/login?tenant=${encodeURIComponent(ssoTenant.value)}` : '',
+)
 
 async function submit() {
   error.value = ''
@@ -18,9 +23,16 @@ async function submit() {
     await navigateTo(next.startsWith('/') && !next.startsWith('//') ? next : '/chat')
   } catch (err: unknown) {
     const detail = (err as { data?: { detail?: unknown } }).data?.detail
-    error.value =
-      (typeof detail === 'string' ? detail : (detail as { message?: string } | undefined)?.message) ||
-      'Sign-in failed. Check your email and password.'
+    const code = (detail as { code?: string } | undefined)?.code
+    if (code === 'sso_required' || code === 'use_sso') {
+      const found = detail as { tenant?: string; slug?: string }
+      ssoTenant.value = String(found.tenant ?? found.slug ?? ssoTenant.value)
+      error.value = 'This company signs in with its own provider. Use the button below.'
+    } else {
+      error.value =
+        (typeof detail === 'string' ? detail : (detail as { message?: string } | undefined)?.message) ||
+        'Sign-in failed. Check your email and password.'
+    }
   } finally {
     busy.value = false
   }
@@ -64,15 +76,21 @@ async function submit() {
       </form>
 
       <template #footer>
-        <UButton
-          to="/api/auth/oidc/login"
-          external
-          icon="i-lucide-building-2"
-          label="Sign in with company SSO"
-          color="neutral"
-          variant="ghost"
-          block
-        />
+        <div class="space-y-2">
+          <UButton
+            v-if="ssoHref"
+            :to="ssoHref"
+            external
+            icon="i-lucide-building-2"
+            label="Continue with company sign-in"
+            color="neutral"
+            variant="ghost"
+            block
+          />
+          <p class="text-center text-xs text-muted">
+            Use your work email. A company with single sign-on continues with its own provider.
+          </p>
+        </div>
       </template>
     </UCard>
   </div>

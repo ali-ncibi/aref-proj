@@ -17,7 +17,7 @@ export interface StreamHandlers {
   onCitations?: (items: Citation[]) => void
   onQuota?: (quota: QuotaSnapshot) => void
   onError?: (code: string, message: string) => void
-  onDone?: () => void
+  onDone?: (payload: { run_id?: string; message_id?: string | null }) => void
 }
 
 interface Frame {
@@ -101,7 +101,7 @@ export function useChatStream() {
               handlers.onError?.(payload.code, payload.message)
               break
             case 'done':
-              handlers.onDone?.()
+              handlers.onDone?.(payload)
               break
           }
         }

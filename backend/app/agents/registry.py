@@ -12,8 +12,9 @@ from app.agents.tools.calculator import build_calculator_tool
 from app.agents.tools.rag import build_rag_tool
 from app.agents.tools.read_url import build_read_url_tool
 from app.agents.tools.web_search import build_web_search_tool
-from app.db.models import AgentTool, AgentVersion, McpServer, McpTool, ProviderConfig
+from app.db.models import AgentTool, AgentVersion, McpServer, McpTool
 from app.llm.gateway import LLMGateway
+from app.llm.vendors import snapshot_provider
 from app.services.mcp import load_tools
 
 log = logging.getLogger(__name__)
@@ -80,12 +81,12 @@ async def build_tools(
     # Knowledge search is a declared tool too: the Knowledge tab chooses the
     # scopes, and this switch decides whether the model can call it.
     if "search_knowledge_base" in declared_names and ctx.scopes:
-        tools["search_knowledge_base"] = build_rag_tool(ctx)
+        reranker = snapshot_provider(await gateway.provider_row("reranker"))
+        tools["search_knowledge_base"] = build_rag_tool(ctx, reranker)
 
     if "web_search" in declared_names:
-        provider: ProviderConfig | None = await gateway.search_provider()
-        if provider is not None:
-            tools["web_search"] = build_web_search_tool(provider)
+        provider = snapshot_provider(await gateway.provider_row("web_search"))
+        tools["web_search"] = build_web_search_tool(provider)
 
     if "calculator" in declared_names:
         tools["calculator"] = build_calculator_tool()

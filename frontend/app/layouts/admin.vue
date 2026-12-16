@@ -1,9 +1,14 @@
 <script setup lang="ts">
 const route = useRoute()
-const { user, logout } = useSession()
-const { down, degraded } = useHealthAlert()
+const { user, tenant, isPlatformAdmin, logout } = useSession()
 
-const links = [
+// The health page belongs to the platform console, so only a platform admin
+// polls it. A tenant admin would get a refusal and a false alarm.
+const { down, degraded } = isPlatformAdmin.value
+  ? useHealthAlert()
+  : { down: ref<string[]>([]), degraded: ref(false) }
+
+const tenantLinks = [
   { label: 'Overview', to: '/admin', icon: 'i-lucide-layout-dashboard' },
   { label: 'Knowledge', to: '/admin/knowledge', icon: 'i-lucide-book-open' },
   { label: 'Connectors', to: '/admin/connectors', icon: 'i-lucide-cloud' },
@@ -14,9 +19,19 @@ const links = [
   { label: 'Tools & MCP', to: '/admin/tools', icon: 'i-lucide-wrench' },
   { label: 'Users', to: '/admin/users', icon: 'i-lucide-users' },
   { label: 'Providers', to: '/admin/providers', icon: 'i-lucide-plug' },
-  { label: 'License', to: '/admin/license', icon: 'i-lucide-badge-check' },
+]
+
+const platformLinks = [
+  { label: 'Tenants', to: '/platform', icon: 'i-lucide-building-2' },
   { label: 'Health', to: '/admin/health', icon: 'i-lucide-heart-pulse' },
 ]
+
+const links = computed<{ label: string; to: string; icon: string }[]>(() =>
+  isPlatformAdmin.value ? platformLinks : tenantLinks,
+)
+const scopeName = computed(() =>
+  isPlatformAdmin.value ? 'Platform' : (tenant.value?.name ?? ''),
+)
 
 const collapsed = ref(false)
 
@@ -51,16 +66,19 @@ function isActive(to: string) {
       </template>
 
       <div class="flex flex-col gap-1 px-1">
+        <p
+          v-if="!collapsed && scopeName"
+          class="truncate px-3 pb-1 text-xs font-medium text-muted"
+          :title="scopeName"
+        >
+          {{ scopeName }}
+        </p>
         <div v-for="link in links" :key="link.to" class="relative">
           <UButton
             :to="link.to"
             :icon="link.icon"
             :label="collapsed ? undefined : link.label"
-            :aria-label="
-              link.to === '/admin/health' && degraded
-                ? 'Health, some checks fail'
-                : link.label
-            "
+            :aria-label="link.to === '/admin/health' && degraded ? 'Health, some checks fail' : link.label"
             :color="isActive(link.to) ? 'primary' : 'neutral'"
             :variant="isActive(link.to) ? 'soft' : 'ghost'"
             block

@@ -10,15 +10,8 @@ from pydantic import BaseModel, Field
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
-
-SEARCH_FORMATS = ("tavily", "brave", "searxng", "serper")
-
-DEFAULT_ENDPOINTS = {
-    "tavily": "https://api.tavily.com/search",
-    "brave": "https://api.search.brave.com/res/v1/web/search",
-    "searxng": "",
-    "serper": "https://google.serper.dev/search",
-}
+from app.llm.errors import ProviderNotConfigured
+from app.llm.vendors import ProviderSnapshot, require_provider_configured
 
 Result = dict[str, str]
 
@@ -26,14 +19,6 @@ Result = dict[str, str]
 class SearchArgs(BaseModel):
     query: str = Field(description="The search query.")
     max_results: int = Field(default=5, ge=1, le=10)
-
-
-def search_format(provider: ProviderConfig) -> str:
-    return str(provider.extra.get("format") or "tavily")
-
-
-def _endpoint(provider: ProviderConfig, fmt: str) -> str:
-    return str(provider.extra.get("endpoint") or DEFAULT_ENDPOINTS.get(fmt) or "")
 
 
 def _row(title: Any, url: Any, content: Any) -> Result:
@@ -112,10 +97,9 @@ async def _search_brave(
 async def _search_searxng(
     client: httpx.AsyncClient, endpoint: str, api_key: str, query: str, max_results: int
 ) -> list[Result]:
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     response = await client.get(
         endpoint,
-        headers=headers,
+        headers={"Authorization": f"Bearer {api_key}"},
         params={"q": query, "format": "json"},
     )
     response.raise_for_status()
@@ -134,33 +118,37 @@ async def _search_serper(
     return _parse_serper(response.json())
 
 
-async def run_web_search(
-    provider: ProviderConfig, query: str, max_results: int = 5
-) -> list[Result]:
-    """Call the provider in its configured format and return normalised hits."""
-    fmt = search_format(provider)
-    if fmt not in SEARCH_FORMATS:
-        raise RuntimeError(f"Unknown search format '{fmt}'.")
-    endpoint = _endpoint(provider, fmt)
-    if not endpoint:
-        raise RuntimeError("This search format needs an endpoint, for example a SearXNG URL.")
+SEARCHERS = {
+    "tavily": _search_tavily,
+    "brave": _search_brave,
+    "searxng": _search_searxng,
+    "serper": _search_serper,
+}
 
+
+async def run_web_search(
+    provider: ProviderConfig | ProviderSnapshot | None, query: str, max_results: int = 5
+) -> list[Result]:
+    """Call the configured vendor and return normalised hits."""
+    spec = require_provider_configured(provider, "web_search")
+    assert provider is not None
     api_key = decrypt_secret(provider.api_key_encrypted) or ""
-    if fmt != "searxng" and not api_key:
-        raise RuntimeError("This search provider has no API key.")
+    if not api_key:
+        raise ProviderNotConfigured(
+            "The web search provider API key could not be read. "
+            "Ask an admin to save it again in Admin \u2192 Providers."
+        )
 
     proxy = settings.outbound_proxy or None
     async with httpx.AsyncClient(timeout=20, proxy=proxy) as client:
-        if fmt == "tavily":
-            return await _search_tavily(client, endpoint, api_key, query, max_results)
-        if fmt == "brave":
-            return await _search_brave(client, endpoint, api_key, query, max_results)
-        if fmt == "serper":
-            return await _search_serper(client, endpoint, api_key, query, max_results)
-        return await _search_searxng(client, endpoint, api_key, query, max_results)
+        return await SEARCHERS[spec.id](
+            client, provider.base_url.strip(), api_key, query, max_results
+        )
 
 
-def build_web_search_tool(provider: ProviderConfig) -> BaseTool:
+def build_web_search_tool(
+    provider: ProviderConfig | ProviderSnapshot | None,
+) -> BaseTool:
     async def search(query: str, max_results: int = 5) -> str:
         results = await run_web_search(provider, query, max_results)
         if not results:

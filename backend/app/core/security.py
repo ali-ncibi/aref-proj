@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -47,11 +48,16 @@ def decrypt_secret(value: str | None) -> str | None:
         return None
 
 
-def create_session_token(user_id: str, role: str) -> str:
+def create_session_token(
+    user_id: str, role: str, tenant_id: str | None = None, platform: bool = False
+) -> str:
+    """Sign a session. ``tid`` is the tenant, ``pf`` marks a platform admin."""
     now = datetime.now(UTC)
     payload = {
         "sub": user_id,
         "role": role,
+        "tid": tenant_id,
+        "pf": platform,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(hours=settings.session_ttl_hours)).timestamp()),
     }
@@ -63,6 +69,18 @@ def decode_session_token(token: str) -> dict[str, Any] | None:
         return jwt.decode(token, settings.secret_key, algorithms=[_ALGORITHM])
     except jwt.PyJWTError:
         return None
+
+
+def hash_api_key(key: str) -> str:
+    """Store only a one-way digest of a public API key."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def generate_api_key() -> tuple[str, str, str]:
+    """Return the key once, its readable prefix, and its stored hash."""
+    key = settings.public_key_prefix + secrets.token_urlsafe(32)
+    prefix = key[: len(settings.public_key_prefix) + 8]
+    return key, prefix, hash_api_key(key)
 
 
 def create_state_token(payload: dict[str, Any], ttl_seconds: int = 600) -> str:
