@@ -1,6 +1,5 @@
 import MarkdownIt from 'markdown-it'
 
-/** Build one safe markdown renderer for untrusted document and model text. */
 export function createMarkdownRenderer(): MarkdownIt {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
   const renderLink =
@@ -9,7 +8,6 @@ export function createMarkdownRenderer(): MarkdownIt {
 
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const href = tokens[idx]?.attrGet('href') ?? ''
-    // Content from documents and the web is untrusted: only allow http(s) links.
     if (!/^https?:\/\//i.test(href)) tokens[idx]?.attrSet('href', '#')
     tokens[idx]?.attrSet('target', '_blank')
     tokens[idx]?.attrSet('rel', 'noopener noreferrer nofollow')

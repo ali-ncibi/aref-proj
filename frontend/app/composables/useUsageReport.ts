@@ -13,10 +13,6 @@ type UserRow = {
   cost_usd: number | null
 }
 
-/**
- * Usage data for the Overview page.
- * Pass `includeEvaluations` to make the flag follow a switch on the page.
- */
 export function useUsageReport(options: {
   includeEvaluations?: Ref<boolean>
   conversationLimit?: number
@@ -107,7 +103,6 @@ export function useUsageReport(options: {
     loading.value = true
     try {
       const usageParams = new URLSearchParams({ days: String(days.value) })
-      // Conversations leave evaluation runs out, so messages must follow.
       if (!includeEvaluations.value) usageParams.set('exclude_evaluations', 'true')
       const conversationParams = new URLSearchParams({
         limit: String(conversationLimit),

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { formatDate } from '~/utils/format'
 import { agentStatusColor } from '~/utils/status'
 

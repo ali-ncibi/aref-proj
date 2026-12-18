@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import re
 
-# Small word lists are enough for a question. They only choose the answer
-# language; they never decide what the agent says.
 FRENCH_WORDS = frozenset(
     """
     je j ai mon ma mes moi nous vous il elle ils elles le la les un une des du de

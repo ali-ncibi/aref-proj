@@ -76,8 +76,6 @@ def upgrade() -> None:
     op.create_index("ix_api_key_agent_id", "api_key", ["agent_id"])
     op.create_index("uq_api_key_key_hash", "api_key", ["key_hash"], unique=True)
     op.execute("ALTER TABLE api_key ENABLE ROW LEVEL SECURITY")
-    # A key lookup happens before the tenant is known. It is limited to SELECT,
-    # and every write still needs the tenant scope.
     op.execute(
         f"""
         CREATE POLICY tenant_isolation ON api_key
@@ -126,7 +124,6 @@ def downgrade() -> None:
     op.drop_constraint("fk_run_api_key", "run", type_="foreignkey")
     op.drop_column("run", "api_key_id")
 
-    # Public conversations have no user, so they cannot meet the old NOT NULL rule.
     op.execute("DELETE FROM conversation WHERE user_id IS NULL")
     op.drop_index("ix_conversation_api_key_id", table_name="conversation")
     op.drop_constraint("fk_conversation_api_key", "conversation", type_="foreignkey")

@@ -4,8 +4,8 @@ from datetime import date
 
 from fastapi import APIRouter
 
+from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
-from app.core.rbac import AdminUser, DbSession
 from app.schemas import (
     AuditEventOut,
     AuditEventPage,
@@ -19,6 +19,8 @@ router = APIRouter()
 
 
 @router.get("/conversation-views", response_model=ConversationViewPage)
+
+
 async def list_conversation_views(
     admin: AdminUser,
     db: DbSession,
@@ -47,6 +49,8 @@ async def list_conversation_views(
 
 
 @router.get("/audit/actions", response_model=AuditEventPage)
+
+
 async def list_audit_events(
     admin: AdminUser, db: DbSession, limit: int = settings.page_size, offset: int = 0
 ) -> AuditEventPage:
@@ -60,6 +64,8 @@ async def list_audit_events(
 
 
 @router.get("/conversation-views/filters", response_model=ConversationViewFilters)
+
+
 async def list_conversation_view_filters(
     admin: AdminUser, db: DbSession
 ) -> ConversationViewFilters:

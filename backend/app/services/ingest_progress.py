@@ -16,13 +16,12 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from app.adapters.queue import get_pool
 from app.core.config import settings
-from app.core.queue import get_pool
-from app.core.tenant import current_tenant
+from app.data.tenant import current_tenant
 
 log = logging.getLogger(__name__)
 
-# The key is cleared when a job starts again; the TTL only covers a dead worker.
 STAGES = ("queued", "reading", "marking", "indexing")
 
 
@@ -59,7 +58,7 @@ async def write(
             json.dumps(fields),
             ex=settings.ingest_progress_ttl,
         )
-    except Exception as exc:  # progress must never fail an ingest
+    except Exception as exc:
         log.debug("could not save ingest progress for %s: %s", document_id, exc)
 
 
@@ -124,7 +123,6 @@ class IngestProgress:
 
     def __init__(self, document_id: uuid.UUID) -> None:
         self.document_id = document_id
-        # The parse thread has no request context, so keep the tenant here.
         self.tenant_id = current_tenant()
         self._lock = threading.Lock()
         self._state: dict[str, Any] = {"stage": "queued", "started_at": time.time()}
@@ -145,5 +143,5 @@ class IngestProgress:
             asyncio.run_coroutine_threadsafe(
                 write(self.document_id, payload, self.tenant_id), loop
             )
-        except RuntimeError:  # the loop closed between the check and the call
+        except RuntimeError:
             pass

@@ -18,14 +18,11 @@ down_revision: str | None = "0020_drop_license"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# The policy of every tenant table: the row belongs to the current tenant, or a
-# platform job is running. Fail closed when no tenant is set.
 SCOPE = (
     "tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid "
     "OR current_setting('app.platform', true) = 'on'"
 )
 
-# Tables that carry a tenant and a plain policy.
 TABLES = (
     "group",
     "group_member",
@@ -56,7 +53,6 @@ TABLES = (
 
 TENANT_TABLES = "ARRAY[" + ", ".join(f"'{name}'" for name in TABLES) + "]::text[]"
 
-# Old global uniques that become per-tenant indexes.
 RENAMED_UNIQUES = (
     ("group", "group_name_key", "uq_group_name_tenant", "name"),
     ("knowledge_base", "knowledge_base_name_key", "uq_knowledge_base_name_tenant", "name"),
@@ -66,7 +62,6 @@ RENAMED_UNIQUES = (
 
 
 def upgrade() -> None:
-    # 1. The tenant and its email domains.
     op.execute(
         """
         CREATE TABLE tenant (
@@ -109,7 +104,6 @@ def upgrade() -> None:
     op.execute("CREATE UNIQUE INDEX uq_tenant_domain_domain ON tenant_domain (domain)")
     op.execute("CREATE INDEX ix_tenant_domain_tenant_id ON tenant_domain (tenant_id)")
 
-    # 2. One default tenant, and one domain row per email domain in use.
     op.execute("INSERT INTO tenant (slug, name) VALUES ('default', 'Default')")
     op.execute(
         """
@@ -123,7 +117,6 @@ def upgrade() -> None:
         """
     )
 
-    # 3. A tenant column, backfill, index and policy on every owned table.
     op.execute(
         f"""
         DO $do$
@@ -159,7 +152,6 @@ def upgrade() -> None:
         """
     )
 
-    # 4. The user table: null tenant only for a platform admin.
     op.execute(
         """
         ALTER TABLE "user" ADD COLUMN tenant_id uuid;
@@ -189,8 +181,6 @@ def upgrade() -> None:
         """
     )
 
-    # 5. The tenant tables themselves: visible to their tenant, a platform job
-    #    and the sign-in lookup.
     op.execute(
         """
         ALTER TABLE tenant ENABLE ROW LEVEL SECURITY;
@@ -216,7 +206,6 @@ def upgrade() -> None:
         """
     )
 
-    # 6. Audit rows of a platform action have no tenant.
     op.execute(
         """
         ALTER TABLE audit_event ADD COLUMN tenant_id uuid;
@@ -237,12 +226,10 @@ def upgrade() -> None:
         """
     )
 
-    # 7. Names are unique inside a tenant, not across the instance.
     for table, old, new, column in RENAMED_UNIQUES:
         op.execute(f'ALTER TABLE "{table}" DROP CONSTRAINT {old}')
         op.execute(f'CREATE UNIQUE INDEX {new} ON "{table}" (tenant_id, {column})')
 
-    # 8. The app role. It owns nothing, so row-level security applies to it.
     op.execute(
         """
         DO $do$

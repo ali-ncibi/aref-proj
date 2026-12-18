@@ -10,6 +10,8 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "gen:api": "uv run --project ../backend python ../backend/scripts/export_openapi.py && openapi-typescript ../backend/openapi.json -o app/types/api.ts"
   },
   "dependencies": {
@@ -19,10 +21,13 @@
     "nuxt": "^4.7.1",
     "tailwindcss": "^4.3.5",
     "vue": "^3.5.0",
-    "vue-router": "^4.5.0"
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-perfectionist": "^5.14.0",
     "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.0",
     "vue-tsc": "^3.1.0"

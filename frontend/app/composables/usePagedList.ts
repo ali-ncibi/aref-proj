@@ -5,10 +5,6 @@ interface PagedResponse<T> {
   total?: number | null
 }
 
-/**
- * Shared paginated list loader with one filter object and stale-reply guard.
- * Filters with value "all" or an empty value are not sent to the API.
- */
 export function usePagedList<T>(options: {
   endpoint: string
   filters: Record<string, string>

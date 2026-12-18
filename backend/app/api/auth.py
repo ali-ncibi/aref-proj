@@ -1,40 +1,23 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse
 
-from app.api.errors import to_http
+from app.api.deps import CurrentUser, DbSession, reset_scope
 from app.core.config import settings
-from app.core.rbac import CurrentUser, DbSession
 from app.core.security import create_session_token
-from app.core.tenant import reset_scope
 from app.schemas import GrantSummary, LoginRequest, MeOut, TenantSummary, UserOut
-from app.services import oidc
-from app.services.auth import AuthError, ProfileData, load_profile, login_with_password
+from app.services.auth import (
+    ProfileData,
+    finish_oidc_login,
+    load_profile,
+    login_with_password,
+    start_oidc_login,
+)
 
 router = APIRouter(tags=["session"])
 STATE_COOKIE = settings.oidc_state_cookie
-# A readable hint so the UI can skip /me when nobody is signed in. Not a credential.
 SIGNED_IN_COOKIE = settings.signed_in_cookie
-
-_AUTH_STATUS = {
-    "bad_credentials": status.HTTP_401_UNAUTHORIZED,
-    "tenant_disabled": status.HTTP_403_FORBIDDEN,
-    "inactive": status.HTTP_403_FORBIDDEN,
-}
-_OIDC_STATUS = {
-    "tenant_disabled": status.HTTP_403_FORBIDDEN,
-    "oidc_unreachable": status.HTTP_502_BAD_GATEWAY,
-    "oidc_token": status.HTTP_502_BAD_GATEWAY,
-}
-
-
-def _auth_error(exc: AuthError) -> HTTPException:
-    return to_http(exc, _AUTH_STATUS)
-
-
-def _oidc_error(exc: oidc.OidcError) -> HTTPException:
-    return to_http(exc, _OIDC_STATUS)
 
 
 def _me_out(profile: ProfileData) -> MeOut:
@@ -91,18 +74,20 @@ def _set_session(response: Response, user) -> None:
 
 
 @router.post("/auth/login", response_model=MeOut)
+
+
 async def login(body: LoginRequest, response: Response, db: DbSession) -> MeOut:
     try:
         profile = await login_with_password(db, body.email, body.password)
         _set_session(response, profile.user)
         return _me_out(profile)
-    except AuthError as exc:
-        raise _auth_error(exc) from exc
     finally:
         await reset_scope(db)
 
 
 @router.post("/auth/logout")
+
+
 async def logout(response: Response) -> dict:
     response.delete_cookie(settings.session_cookie, path="/")
     response.delete_cookie(SIGNED_IN_COOKIE, path="/")
@@ -110,17 +95,18 @@ async def logout(response: Response) -> dict:
 
 
 @router.get("/me", response_model=MeOut)
+
+
 async def me(user: CurrentUser, db: DbSession) -> MeOut:
     return _me_out(await load_profile(db, user))
 
 
 @router.get("/auth/oidc/login")
+
+
 async def oidc_login(db: DbSession, tenant: str = "") -> RedirectResponse:
     """Start sign-in at the identity provider of one tenant."""
-    try:
-        redirect_url, state = await oidc.start_login(db, tenant)
-    except oidc.OidcError as exc:
-        raise _oidc_error(exc) from exc
+    redirect_url, state = await start_oidc_login(db, tenant)
     redirect = RedirectResponse(redirect_url)
     redirect.set_cookie(
         STATE_COOKIE,
@@ -134,11 +120,13 @@ async def oidc_login(db: DbSession, tenant: str = "") -> RedirectResponse:
 
 
 @router.get("/auth/oidc/callback")
+
+
 async def oidc_callback(
     request: Request, db: DbSession, code: str = "", state: str = ""
 ) -> RedirectResponse:
     try:
-        user = await oidc.finish_login(
+        user = await finish_oidc_login(
             db,
             code=code,
             state=state,
@@ -148,7 +136,5 @@ async def oidc_callback(
         _set_session(redirect, user)
         redirect.delete_cookie(STATE_COOKIE, path="/")
         return redirect
-    except oidc.OidcError as exc:
-        raise _oidc_error(exc) from exc
     finally:
         await reset_scope(db)

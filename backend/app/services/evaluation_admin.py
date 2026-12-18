@@ -9,10 +9,10 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.queue import enqueue_evaluation, get_pool
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.core.queue import enqueue_evaluation, get_pool
-from app.db.models import Agent, Document, EvalQuestion, EvalResult, EvalRun
+from app.data.models import Agent, Document, EvalQuestion, EvalResult, EvalRun
 from app.services.evaluations import recover_stale_runs, stop_key
 
 
@@ -164,7 +164,6 @@ async def update_question(
         question.reference_answer = str(changes["reference_answer"]).strip()
     if changes.get("selected") is not None:
         question.selected = bool(changes["selected"])
-    # An explicit null clears the document, so check which fields were sent.
     if "expected_document_id" in changes:
         expected_document_id = changes["expected_document_id"]
         await _document_or_raise(db, expected_document_id)
@@ -235,7 +234,6 @@ async def start_run(
     db: AsyncSession, *, agent_id: uuid.UUID, admin_id: uuid.UUID, lang: str
 ) -> EvalRun:
     await _agent_or_raise(db, agent_id)
-    # A dead worker must not block this agent forever.
     await recover_stale_runs(await get_pool(), agent_id)
     running = await db.scalar(
         select(EvalRun.id).where(

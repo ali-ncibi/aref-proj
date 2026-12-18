@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { useCitationMarkdown } from '~/composables/useCitationMarkdown'
 import type { Citation, QuotaSnapshot } from '~/composables/useChatStream'
-import { formatQuotaLabel } from '~/composables/useQuotaLabel'
 import type { components } from '~/types/api'
+
+import { useCitationMarkdown } from '~/composables/useCitationMarkdown'
+import { formatQuotaLabel } from '~/composables/useQuotaLabel'
 import { apiErrorMessage } from '~/utils/apiError'
 import { formatDate } from '~/utils/format'
 
@@ -21,8 +22,6 @@ const playgroundQuota = ref<QuotaSnapshot | null>(null)
 const playgroundBusy = ref(false)
 const runs = ref<RunOut[]>([])
 
-// Same citation rendering as chat: [n] markers link to the numbered sources.
-// Playground citations use a loose box shape, and boxes are not shown here.
 const playgroundCitations = computed<Citation[]>(() =>
   (playgroundResult.value?.citations ?? []).map((citation) => ({
     document_id: citation.document_id,
@@ -54,7 +53,7 @@ async function loadRuns() {
   try {
     runs.value = await api<RunOut[]>(`/admin/agents/${props.agentId}/runs`)
   } catch {
-    // keep the panel usable; a run still shows the server error
+    void 0
   }
 }
 
@@ -62,7 +61,7 @@ async function loadPlaygroundQuota() {
   try {
     playgroundQuota.value = await api<QuotaSnapshot>(`/admin/agents/${props.agentId}/quota`)
   } catch {
-    // keep the last numbers; a run still shows the server error
+    void 0
   }
 }
 
@@ -82,7 +81,6 @@ async function runPlayground() {
     await loadRuns()
     await loadPlaygroundQuota()
   } catch (err: unknown) {
-    // Keep the server message, e.g. the daily or monthly limit refusal.
     playgroundError.value = apiErrorMessage(err, 'The playground run failed')
   } finally {
     playgroundBusy.value = false

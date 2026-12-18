@@ -12,8 +12,8 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.tenant import current_tenant
-from app.db.models import Agent, Document, KnowledgeBase, Tenant, UsageEvent, User
+from app.data.models import Agent, Document, KnowledgeBase, Tenant, UsageEvent, User
+from app.data.tenant import current_tenant
 
 
 class TenantLimitReached(Exception):

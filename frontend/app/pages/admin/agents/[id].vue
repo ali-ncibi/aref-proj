@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { components } from '~/types/api'
+
 import KnowledgePanel from '~/components/admin/agent/KnowledgePanel.vue'
 import PlaygroundPanel from '~/components/admin/agent/PlaygroundPanel.vue'
 import PublicApiPanel from '~/components/admin/agent/PublicApiPanel.vue'
 import ToolsPanel from '~/components/admin/agent/ToolsPanel.vue'
 import VersionsPanel from '~/components/admin/agent/VersionsPanel.vue'
-import type { components } from '~/types/api'
 import { apiErrorMessage } from '~/utils/apiError'
 import { agentStatusColor } from '~/utils/status'
 
@@ -20,7 +21,6 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
 const route = useRoute()
 const api = useApi()
 const toast = useToast()
-// The same defaults a new version gets from the API; both read the root .env.
 const defaults = useRuntimeConfig().public.agentDefaults
 const agentId = String(route.params.id)
 
@@ -266,7 +266,7 @@ onMounted(async () => {
     if (!detail.value) return
     await Promise.all([loadKnowledge(), loadCatalog()])
   } catch {
-    // A failed side panel must not stop the agent editor from opening.
+    void 0
   } finally {
     loading.value = false
   }

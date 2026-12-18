@@ -9,13 +9,15 @@ from __future__ import annotations
 from fastapi import APIRouter
 from fastapi.responses import RedirectResponse
 
-from app.core.rbac import DbSession
+from app.api.deps import DbSession
 from app.services import connectors
 
 router = APIRouter(tags=["connectors"])
 
 
 @router.get("/connectors/oauth/callback")
+
+
 async def drive_oauth_callback(
     db: DbSession,
     code: str = "",

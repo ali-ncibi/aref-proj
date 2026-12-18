@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.db.models import Agent, UsageEvent, User
+from app.data.models import Agent, UsageEvent, User
 from app.services import usage as usage_service
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")

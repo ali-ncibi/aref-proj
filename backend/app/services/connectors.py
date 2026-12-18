@@ -12,28 +12,7 @@ from urllib.parse import urlencode
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
-from app.core.errors import DomainError
-from app.core.queue import enqueue_ingest, enqueue_sync
-from app.core.redis import get_redis
-from app.core.security import decrypt_secret, encrypt_secret
-from app.core.tenant import open_row_scope, scoped_session
-from app.db.models import Connector, ConnectorApp, Document, KnowledgeBase
-from app.services.audit import record
-from app.services.connector_schemas import (
-    ConnectorAppOut,
-    ConnectorAppUpdate,
-    ConnectorCreate,
-    ConnectorOut,
-    ConnectorUpdate,
-)
-from app.services.documents import (
-    delete_document,
-    queue_reindex,
-    store_document,
-    write_document_file,
-)
-from app.services.drive import (
+from app.adapters.drive import (
     DEFAULT_SCOPES,
     DRIVE,
     DriveClient,
@@ -43,6 +22,27 @@ from app.services.drive import (
     authorize_url,
     drive_client,
     exchange_code,
+)
+from app.adapters.queue import enqueue_ingest, enqueue_sync
+from app.adapters.redis import get_redis
+from app.core.config import settings
+from app.core.errors import DomainError
+from app.core.security import decrypt_secret, encrypt_secret
+from app.data.models import Connector, ConnectorApp, Document, KnowledgeBase
+from app.data.tenant import open_row_scope, scoped_session
+from app.schemas import (
+    ConnectorAppOut,
+    ConnectorAppUpdate,
+    ConnectorCreate,
+    ConnectorOut,
+    ConnectorUpdate,
+)
+from app.services.audit import record
+from app.services.documents import (
+    delete_document,
+    queue_reindex,
+    store_document,
+    write_document_file,
 )
 
 log = logging.getLogger(__name__)

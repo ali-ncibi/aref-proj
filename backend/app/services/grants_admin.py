@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
-from app.db.models import Agent, Grant, Group, User
+from app.data.models import Agent, Grant, Group, User
 
 
 class GrantAdminError(DomainError):

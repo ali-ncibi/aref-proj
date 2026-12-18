@@ -2,7 +2,6 @@
 const route = useRoute()
 const { user, tenant, isPlatformAdmin, logout } = useSession()
 
-// Tenant admins and platform admins both see the health badge and page.
 const { down, degraded } = useHealthAlert()
 
 const tenantLinks = [
@@ -35,7 +34,6 @@ const scopeName = computed(() =>
 const collapsed = ref(false)
 
 function isActive(to: string) {
-  // A static host can add a trailing slash, so compare without it.
   const path = route.path.replace(/\/+$/, '') || '/'
   return to === '/admin' ? path === '/admin' : path.startsWith(to)
 }

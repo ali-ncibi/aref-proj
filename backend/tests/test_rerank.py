@@ -5,11 +5,10 @@ from typing import Any
 import httpx
 import pytest
 
-import app.llm.http as provider_http
-import app.llm.rerank as rerank_module
-from app.core.config import settings
-from app.llm.errors import ProviderNotConfigured, RerankError
-from app.llm.rerank import (
+import app.adapters.llm.http as provider_http
+import app.adapters.llm.rerank as rerank_module
+from app.adapters.llm.errors import ProviderNotConfigured, RerankError
+from app.adapters.llm.rerank import (
     _cohere_build,
     _cohere_parse,
     _headers,
@@ -17,6 +16,7 @@ from app.llm.rerank import (
     _jev_parse,
     rerank,
 )
+from app.core.config import settings
 
 
 class FakeResponse:
@@ -128,7 +128,7 @@ def test_cohere_parse_accepts_valid_and_rejects_bad_results() -> None:
         {"results": ["junk", {"index": 1, "relevance_score": 0.2}]},
     ):
         with pytest.raises(RerankError):
-            _cohere_parse(payload, (0, 1))  # type: ignore[arg-type]
+            _cohere_parse(payload, (0, 1))
 
 
 def test_jev_build_sends_listwise_noul_questions() -> None:
@@ -194,7 +194,7 @@ def test_jev_parse_accepts_valid_and_rejects_bad_answers() -> None:
         {"answers": {"doc_0": {"type": "noul", "noul": "0.5"}, "doc_1": {}}},
     ):
         with pytest.raises(RerankError):
-            _jev_parse(payload, (0, 1))  # type: ignore[arg-type]
+            _jev_parse(payload, (0, 1))
 
 
 def test_headers_keep_api_key_and_skip_secret_custom_headers(monkeypatch: Any) -> None:

@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.security import hash_password
-from app.core.tenant import reset_scope, set_platform
-from app.db.models import Tenant, TenantDomain, User
-from app.db.session import get_sessionmaker
+from app.data.models import Tenant, TenantDomain, User
+from app.data.session import get_sessionmaker
+from app.data.tenant import reset_scope, set_platform
 
 log = logging.getLogger("aref")
 
@@ -71,7 +71,6 @@ async def bootstrap_default_admin() -> None:
                 db.add(tenant)
                 await db.flush()
             elif tenant.status != "active":
-                # An admin disabled this tenant: leave it disabled on restart.
                 log.info("default organization is disabled; skip default admin setup")
                 return
 

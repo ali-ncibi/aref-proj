@@ -8,7 +8,6 @@ def test_question_becomes_terms_without_filler_words() -> None:
 
 
 def test_code_keeps_the_hyphen_that_the_index_keeps() -> None:
-    # The index stores 'flt' and '-208'; the query must build the same lexemes.
     assert _bm25_query("What is the code FLT-208?") == "code flt-208 flt 208"
 
 

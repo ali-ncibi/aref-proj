@@ -7,7 +7,6 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
-// A company that uses SSO is known from the link, or from the answer to the sign-in.
 const ssoTenant = ref(String(route.query.tenant ?? ''))
 const ssoHref = computed(() =>
   ssoTenant.value ? `/api/auth/oidc/login?tenant=${encodeURIComponent(ssoTenant.value)}` : '',
@@ -18,7 +17,6 @@ async function submit() {
   busy.value = true
   try {
     await login(email.value.trim(), password.value)
-    // Only follow an internal path from the `next` query.
     const next = String(route.query.next ?? '')
     await navigateTo(next.startsWith('/') && !next.startsWith('//') ? next : '/chat')
   } catch (err: unknown) {

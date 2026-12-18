@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.db.models import Category, Document, KnowledgeBase
+from app.data.models import Category, Document, KnowledgeBase
 from app.services import documents as document_service
 from app.services.ingest_progress import DocumentProgress, read_many, to_progress
 from app.services.tenant_limits import (
@@ -143,7 +143,6 @@ async def list_documents(
         stmt = stmt.where(Document.knowledge_base_id == knowledge_base_id)
     rows = (await db.scalars(stmt)).all()
     pending = [row.id for row in rows if row.status == "pending"]
-    # One Redis read for every waiting file, so the list shows motion.
     states = await read_many(pending)
     out: list[DocumentListItem] = []
     for row in rows:

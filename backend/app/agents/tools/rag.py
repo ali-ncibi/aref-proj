@@ -5,6 +5,7 @@ from __future__ import annotations
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
+from app.adapters.llm.vendors import ProviderSnapshot
 from app.agents import retrieval
 from app.agents.prompts import (
     rag_empty_message,
@@ -14,8 +15,7 @@ from app.agents.prompts import (
 )
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.db.models import ProviderConfig
-from app.llm.vendors import ProviderSnapshot
+from app.data.models import ProviderConfig
 
 
 class RagArgs(BaseModel):

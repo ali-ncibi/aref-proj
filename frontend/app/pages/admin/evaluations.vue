@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
+import EvalHistory from '~/components/admin/eval/EvalHistory.vue'
 import EvalQuestions from '~/components/admin/eval/EvalQuestions.vue'
 import EvalRunPanel from '~/components/admin/eval/EvalRunPanel.vue'
-import EvalHistory from '~/components/admin/eval/EvalHistory.vue'
 import { NO_DOCUMENT, useEvalQuestionDraft } from '~/composables/useEvalQuestionDraft'
 import { apiErrorMessage } from '~/utils/apiError'
 
@@ -126,7 +127,6 @@ async function resumeRunning() {
   })
   const latest = page.items[0]
   if (!latest) return
-  // Show the last run in the Evaluation tab, and follow it while it runs.
   currentRun.value = latest
   await loadResults(latest.id)
   if (latest.status === 'running') startPolling()

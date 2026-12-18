@@ -79,7 +79,7 @@ async def test_a_resumed_thread_gets_the_current_system_prompt() -> None:
         ]
     }
     config = {"configurable": {"model": model, "system_prompt": "Organization: New"}}
-    await _agent_node(state, config)  # type: ignore[arg-type]
+    await _agent_node(state, config)
     assert [message.type for message in model.messages] == ["system", "human"]
     assert model.messages[0].content == "Organization: New"
 

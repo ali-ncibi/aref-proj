@@ -10,8 +10,8 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.grants import EffectiveGrant
-from app.db.models import (
+from app.data.grants import EffectiveGrant
+from app.data.models import (
     Agent,
     AgentVersion,
     ApiKey,
@@ -115,7 +115,7 @@ async def stream_events(
     user_id = user.id if user is not None else None
     api_key_id = api_key.id if api_key is not None else None
     actor_id = user_id or api_key_id
-    if actor_id is None:  # pragma: no cover - checked above
+    if actor_id is None:
         raise ValueError("A chat run needs an actor.")
     public_view = api_key is not None
     grant_ids = [str(g) for g in grant.grant_ids] if grant is not None else []
@@ -173,12 +173,11 @@ async def stream_events(
                 if data is None:
                     continue
             yield name, data
-    except Exception as exc:  # defensive: the runner converts its own errors
+    except Exception as exc:
         log.exception("Chat stream failed for conversation %s", conversation.id)
         outcome.error = str(exc)
         yield "error", {"code": "run_failed", "message": "The run failed. Try again."}
     finally:
-        # Persist the answer, the trace and the usage even if the client left.
         async with setup.session_factory() as session:
             assistant = Message(
                 conversation_id=conversation.id,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { usePagedList } from '~/composables/usePagedList'
 import { apiErrorMessage } from '~/utils/apiError'
 import { formatDate } from '~/utils/format'
@@ -53,7 +54,6 @@ async function loadActions() {
 }
 
 onMounted(async () => {
-  // Start both requests together, so the list does not wait for the filter options.
   const optionsRequest = api<ConversationViewFilters>('/admin/conversation-views/filters')
   loadActions()
   await load()

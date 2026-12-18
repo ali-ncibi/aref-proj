@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { components } from '~/types/api'
 import type { Citation } from '~/composables/useChatStream'
+import type { components } from '~/types/api'
+
 import { renderMarkdown } from '~/composables/useMarkdown'
 import { apiErrorMessage } from '~/utils/apiError'
 
@@ -31,9 +32,7 @@ const copyFailed = ref(false)
 const scroller = ref<HTMLElement | null>(null)
 
 const citedPage = computed(() => props.page)
-// A deep link has no citation, so the file name comes from the page itself.
 const heading = computed(() => props.title || data.value?.filename || 'Document')
-// Without a cited page, the heading or content type still tells a PDF apart.
 const isPdf = computed(
   () =>
     citedPage.value !== null ||
@@ -41,7 +40,6 @@ const isPdf = computed(
     /\.pdf$/i.test(heading.value),
 )
 
-// The saved boxes belong to the cited page only.
 const boxes = computed<Box[]>(() => {
   if (citedPage.value === null) return []
   if (currentPage.value !== citedPage.value) return []
@@ -92,7 +90,6 @@ async function load() {
   try {
     if (isPdf.value) {
       const page = currentPage.value || citedPage.value || 1
-      // With saved boxes the page is only a picture; older citations still search.
       const useSearch =
         citedPage.value !== null && page === citedPage.value && !props.boxes?.length
       data.value = await api<DocumentPageOut>(`/documents/${props.documentId}/page`, {
@@ -146,7 +143,6 @@ async function copyPassage() {
     copied.value = true
     setTimeout(() => (copied.value = false), 1500)
   } catch {
-    // A blocked clipboard must not replace the document with an error box.
     copyFailed.value = true
     setTimeout(() => (copyFailed.value = false), 2500)
   }
@@ -170,7 +166,6 @@ watch(open, (value) => {
   void load()
 })
 
-// A larger page can push the passage below the fold, so follow it again.
 watch(zoom, () => {
   if (!open.value) return
   setTimeout(() => void scrollToHighlight(), 60)

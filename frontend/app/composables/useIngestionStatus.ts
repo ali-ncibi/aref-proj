@@ -27,7 +27,6 @@ export function useIngestionStatus() {
       try {
         await refresh()
       } catch {
-        // Keep the last list and retry on the next tick.
         if (!stopped) schedule()
       }
     }, pollMs)
@@ -47,7 +46,6 @@ export function useIngestionStatus() {
     stopped = false
     started = true
     void refresh().catch(() => {
-      // The page stays usable with an empty list and retries later.
     })
   }
 

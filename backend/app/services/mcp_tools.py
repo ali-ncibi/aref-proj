@@ -11,9 +11,9 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.mcp_client import load_tools
 from app.core.errors import DomainError
-from app.db.models import Agent, AgentTool, AgentVersion, McpServer, McpTool
-from app.mcp_client import load_tools
+from app.data.models import Agent, AgentTool, AgentVersion, McpServer, McpTool
 
 
 class McpToolError(DomainError):
@@ -129,7 +129,6 @@ def builtin_tools() -> list[BuiltinToolView]:
     ]
 
 
-# Versions that new chats can run: each agent's draft or published version.
 def _live_versions():
     return (
         select(AgentVersion.id)
@@ -143,7 +142,6 @@ def _live_versions():
     )
 
 
-# (server id, tool name) -> names of agents that select the tool.
 Usage = dict[tuple[uuid.UUID, str], set[str]]
 
 
@@ -311,7 +309,6 @@ async def delete_server(
             "Agents use tools from this server: " + ", ".join(agents) + ".",
             agents=agents,
         )
-    # Drop the selections too, so no agent points at the removed server.
     await _drop_agent_tools(db, server.id)
     await db.delete(server)
     await db.commit()

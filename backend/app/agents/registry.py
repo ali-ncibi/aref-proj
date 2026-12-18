@@ -9,16 +9,16 @@ from langchain_core.tools import BaseTool, StructuredTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.gateway import LLMGateway
+from app.adapters.llm.vendors import snapshot_provider
+from app.adapters.mcp_client import load_tools
 from app.agents.tools.base import ToolContext
 from app.agents.tools.calculator import build_calculator_tool
 from app.agents.tools.rag import build_rag_tool
 from app.agents.tools.read_url import build_read_url_tool
 from app.agents.tools.web_search import build_web_search_tool
 from app.core.config import settings
-from app.db.models import AgentTool, AgentVersion, McpServer, McpTool
-from app.llm.gateway import LLMGateway
-from app.llm.vendors import snapshot_provider
-from app.mcp_client import load_tools
+from app.data.models import AgentTool, AgentVersion, McpServer, McpTool
 
 log = logging.getLogger(__name__)
 
@@ -90,7 +90,7 @@ async def _load_mcp_tools(
             continue
         try:
             loaded = await load_tools(server)
-        except Exception as exc:  # a broken server must not stop the chat
+        except Exception as exc:
             log.warning("MCP server %s unavailable: %s", server.name, exc)
             continue
         for tool in loaded:
@@ -114,8 +114,6 @@ async def build_tools(
     tools: dict[str, BaseTool] = {}
     declared_names = {row.name for row in declared}
 
-    # Knowledge search is a declared tool too: the Knowledge tab chooses the
-    # scopes, and this switch decides whether the model can call it.
     if "search_knowledge_base" in declared_names and ctx.scopes:
         reranker = snapshot_provider(await gateway.provider_row("reranker"))
         tools["search_knowledge_base"] = build_rag_tool(ctx, reranker)

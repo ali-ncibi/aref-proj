@@ -14,8 +14,6 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Knowledge search used to run whenever scopes existed. It is now a tool,
-    # so every version with scopes keeps the ability to search.
     op.execute(
         """
         insert into agent_tool (id, agent_version_id, name, kind, config)

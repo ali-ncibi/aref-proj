@@ -11,10 +11,12 @@ import uuid
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.vendors import PROVIDER_KINDS
+from app.adapters.redis import get_redis
+from app.adapters.storage import Storage
 from app.core.errors import DomainError
-from app.core.redis import get_redis
 from app.core.security import encrypt_secret, hash_password
-from app.db.models import (
+from app.data.models import (
     Agent,
     Conversation,
     Document,
@@ -23,11 +25,7 @@ from app.db.models import (
     TenantDomain,
     User,
 )
-from app.llm.vendors import PROVIDER_KINDS
-from app.services.audit import record
-from app.services.providers import new_provider_row
-from app.services.storage import Storage
-from app.services.tenant_schemas import (
+from app.schemas import (
     PurgeRequest,
     TenantAdminCreate,
     TenantCounts,
@@ -37,6 +35,8 @@ from app.services.tenant_schemas import (
     TenantOut,
     TenantUpdate,
 )
+from app.services.audit import record
+from app.services.providers import new_provider_row
 from app.services.threads import clear_threads
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -176,7 +176,6 @@ async def list_tenants(db: AsyncSession) -> list[TenantOut]:
 async def create_tenant(
     db: AsyncSession, body: TenantCreate, actor_email: str
 ) -> TenantOut:
-    # Validate every field before the first write, so a bad request leaves no tenant.
     slug = _clean_slug(body.slug)
     domains = _clean_domains(body.domains)
     admin_email, admin_password = _clean_admin(body.admin_email, body.admin_password)

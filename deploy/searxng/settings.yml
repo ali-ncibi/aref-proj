@@ -1,8 +1,6 @@
-# contact_url comes from SEARXNG_CONTACT_URL in .env; some engines require it.
 
 use_default_settings:
   engines:
-    # General web engines only. Keep the engines that answer without blocks.
     keep_only:
       - brave
       - mojeek
@@ -21,12 +19,10 @@ engines:
     disabled: false
 
 outgoing:
-  # Some public engines answer slower than the 3 second default.
   request_timeout: 10.0
   max_request_timeout: 20.0
 
 server:
-  # The app calls /search directly, so the bot limiter is not wanted here.
   limiter: false
 
 search:

@@ -1,18 +1,41 @@
-# Launch the full stack in production mode: images are built and served as-is.
 run:
 	docker compose up --build
 
-# Launch in dev mode with live reload: backend and frontend sources are
-# bind-mounted into the containers and watched. UI: http://localhost.
 run-dev:
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
-# Run the usual checks: backend lint and tests, schema drift, frontend types.
-# The migration container starts PostgreSQL when it is not running.
+
+lint-backend:
+	cd backend && VIRTUAL_ENV= uv run ruff check app tests
+
+lint-backend-fix:
+	cd backend && VIRTUAL_ENV= uv run ruff check --fix app tests
+
+typecheck-backend:
+	cd backend && VIRTUAL_ENV= uv run mypy app
+
+
+lint-frontend:
+	cd frontend && pnpm lint
+
+lint-frontend-fix:
+	cd frontend && pnpm lint:fix
+
+typecheck-frontend:
+	cd frontend && pnpm typecheck
+
+
+lint: lint-backend lint-frontend
+
+lint-fix: lint-backend-fix lint-frontend-fix
+
+typecheck: typecheck-backend typecheck-frontend
+
 check:
-	cd backend && uv run ruff check app tests
-	cd backend && uv run python -m pytest -q
+	cd backend && VIRTUAL_ENV= uv run ruff check app tests
+	cd backend && VIRTUAL_ENV= uv run python scripts/check_layers.py
+	cd backend && VIRTUAL_ENV= uv run python -m pytest -q
 	cd frontend && pnpm typecheck
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm migrate sh -c "alembic upgrade head && alembic check"
 
-.PHONY: run run-dev check
+.PHONY: run run-dev check lint lint-fix typecheck lint-backend lint-backend-fix typecheck-backend lint-frontend lint-frontend-fix typecheck-frontend

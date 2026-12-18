@@ -121,7 +121,6 @@ async function save() {
     modal.open = false
     await load()
     toast.add({ title: 'MCP server saved', color: 'success' })
-    // Fetch the tool list right away so the admin can pick tools.
     const server = catalog.value.servers.find((item) => item.id === serverId)
     if (server) await refresh(server)
   } catch {

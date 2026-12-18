@@ -11,11 +11,11 @@ from arq import cron
 from arq import func as arq_func
 from arq.connections import RedisSettings
 
+from app.adapters.queue import WORKER_HEALTH_KEY
+from app.adapters.queue import release_stuck_jobs as release_queued_jobs
 from app.core.config import settings
-from app.core.queue import WORKER_HEALTH_KEY
-from app.core.queue import release_stuck_jobs as release_queued_jobs
-from app.core.tenant import reset_scope, set_tenant, tenant_ids
-from app.db.session import dispose_engine, get_sessionmaker
+from app.data.session import dispose_engine, get_sessionmaker
+from app.data.tenant import reset_scope, set_tenant, tenant_ids
 from app.services.connectors import sync_connector as run_connector_sync
 from app.services.documents import requeue_pending
 from app.services.evaluations import recover_stale_runs, run_evaluation
@@ -62,7 +62,7 @@ async def close_stale_evaluations(ctx: dict[str, Any]) -> None:
             closed += await recover_stale_runs(ctx.get("redis"), tenant_id=tenant)
         if closed:
             log.warning("closed %s stale evaluation runs", closed)
-    except Exception as exc:  # a reaper failure must not stop the worker
+    except Exception as exc:
         log.warning("could not check stale evaluation runs: %s", exc)
 
 
@@ -94,8 +94,6 @@ async def release_stuck_jobs(ctx: dict[str, Any]) -> int:
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    # ARQ puts its own Redis pool in ctx["redis"]; do not replace it.
-    # Close evaluations that a previous worker left running.
     await close_stale_evaluations(ctx)
     released = await release_stuck_jobs(ctx)
     if released:
@@ -108,7 +106,6 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 class WorkerSettings:
     functions = [
-        # A Docling conversion can run far longer than the default job timeout.
         arq_func(ingest_document, timeout=settings.ingest_job_timeout),
         arq_func(evaluate_agent, timeout=settings.eval_job_timeout),
         sync_connector,
@@ -116,15 +113,12 @@ class WorkerSettings:
     ]
     cron_jobs = [
         cron(rollup_usage, hour=settings.usage_rollup_hour, minute=0),
-        # Runs every minute; a run is only closed after EVAL_STALE_SECONDS.
         cron(close_stale_evaluations, second=0),
-        # A pending document whose job was dropped is queued again.
         cron(requeue_stuck_ingests, second=15),
     ]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
-    # Short enough for the health page to see a dead worker within a minute.
     health_check_key = WORKER_HEALTH_KEY
     health_check_interval = settings.worker_health_interval
     max_jobs = settings.worker_max_jobs

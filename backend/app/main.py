@@ -5,15 +5,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.adapters import redis as redis_client
+from app.adapters.queue import close_pool
+from app.adapters.storage import Storage
 from app.api import router as api_router
-from app.core import redis as redis_client
+from app.api.errors import install_error_handlers
+from app.api.public_cors import PublicCorsMiddleware
 from app.core.config import settings
-from app.core.public_cors import PublicCorsMiddleware
-from app.core.queue import close_pool
-from app.db.session import dispose_engine
+from app.data.session import dispose_engine
 from app.services.bootstrap import bootstrap_admin, bootstrap_default_admin
 from app.services.demo_seed import seed_demo_default
-from app.services.storage import Storage
 from app.services.threads import start_checkpoints, stop_checkpoints
 
 logging.basicConfig(
@@ -28,7 +29,7 @@ async def lifespan(app: FastAPI):
     await start_checkpoints()
     try:
         await Storage().ensure_bucket()
-    except Exception as exc:  # the object store may come up after the API
+    except Exception as exc:
         log.warning("could not prepare the S3 bucket: %s", exc)
     await bootstrap_admin()
     await bootstrap_default_admin()
@@ -48,4 +49,5 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(PublicCorsMiddleware)
+install_error_handlers(app)
 app.include_router(api_router)

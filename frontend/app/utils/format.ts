@@ -1,4 +1,3 @@
-/** Shared display formatting helpers. */
 
 const numberFormat = new Intl.NumberFormat()
 

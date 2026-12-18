@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
-from app.core.grants import EffectiveGrant, resolve_grant
-from app.db.models import Agent, AgentVersion, ApiKey, Conversation, Message, User
+from app.data.grants import EffectiveGrant, resolve_grant
+from app.data.models import Agent, AgentVersion, ApiKey, Conversation, Message, User
 from app.services import quota
 from app.services.threads import clear_thread
 
@@ -20,12 +20,18 @@ class ConversationError(DomainError):
     """A conversation use case failed."""
 
 
-class MessageNotFoundError(Exception):
+class MessageNotFoundError(DomainError):
     """The message does not belong to the conversation."""
 
+    def __init__(self) -> None:
+        super().__init__("not_found", "Message not found.")
 
-class NotAnswerError(Exception):
+
+class NotAnswerError(DomainError):
     """Only assistant answers can receive feedback."""
+
+    def __init__(self) -> None:
+        super().__init__("not_answer", "Only answers can get feedback.")
 
 
 @dataclass
@@ -156,7 +162,6 @@ async def prepare_user_message(
     grant = await resolve_grant(db, user_id, agent.id)
     if grant is None:
         raise ConversationError("access_revoked", "Your access to this agent was revoked.")
-    # Reject early, before any stream bytes are sent.
     await quota.precheck(db, user_id, grant)
     await quota.reserve_message(user_id, agent.id)
     return UserMessageRun(
@@ -211,7 +216,6 @@ async def set_message_feedback(
         message.feedback_at = None
     else:
         message.feedback = feedback
-        # The note only explains a bad answer.
         message.feedback_note = note.strip() if feedback == "down" else ""
         message.feedback_by = actor_id
         message.feedback_at = datetime.now(UTC)

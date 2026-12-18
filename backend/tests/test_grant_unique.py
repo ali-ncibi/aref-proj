@@ -12,7 +12,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.db.models import Agent, Grant, Group, User
+from app.data.models import Agent, Grant, Group, User
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 

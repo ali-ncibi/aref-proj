@@ -5,6 +5,8 @@ from __future__ import annotations
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
+from app.adapters.llm.vendors import ProviderSnapshot
+from app.adapters.llm.web_search import run_web_search
 from app.agents.prompts import (
     web_search_empty_message,
     web_search_limit_message,
@@ -12,9 +14,7 @@ from app.agents.prompts import (
 )
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.db.models import ProviderConfig
-from app.llm.vendors import ProviderSnapshot
-from app.llm.web_search import run_web_search
+from app.data.models import ProviderConfig
 
 
 class SearchArgs(BaseModel):

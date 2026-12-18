@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { formatDate } from '~/utils/format'
 
 type DocumentOut = components['schemas']['DocumentOut']

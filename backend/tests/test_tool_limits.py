@@ -18,7 +18,7 @@ def make_ctx() -> ToolContext:
     async def embed(_text: str) -> list[float]:
         return [0.0]
 
-    async def no_session():  # pragma: no cover - never used by these tools
+    async def no_session():
         raise AssertionError("no database needed")
 
     return ToolContext(
@@ -26,7 +26,7 @@ def make_ctx() -> ToolContext:
         run_id=uuid.uuid4(),
         agent_id=uuid.uuid4(),
         scopes=[],
-        session_factory=no_session,  # type: ignore[arg-type]
+        session_factory=no_session,
         embed=embed,
     )
 

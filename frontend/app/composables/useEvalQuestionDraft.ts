@@ -4,7 +4,6 @@ type EvalQuestion = components['schemas']['EvalQuestionOut']
 
 export type DocumentRow = { id: string; title: string }
 
-// Reka Select forbids an empty string item value, so use a sentinel for "none".
 export const NO_DOCUMENT = '__none__'
 
 export interface EvalQuestionInput {
@@ -17,7 +16,6 @@ export interface EvalQuestionInput {
   expectAbsent?: boolean
 }
 
-/** Shared question document cache and evaluation-question creation. */
 export function useEvalQuestionDraft() {
   const api = useApi()
   const toast = useToast()
@@ -35,7 +33,7 @@ export function useEvalQuestionDraft() {
     try {
       documents.value = await api<DocumentRow[]>('/admin/documents')
     } catch {
-      // The admin can still create a question without an expected document.
+      void 0
     }
   }
 

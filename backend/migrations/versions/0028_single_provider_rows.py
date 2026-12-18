@@ -26,8 +26,6 @@ def upgrade() -> None:
     )
     op.execute("UPDATE provider_config SET kind = 'web_search' WHERE kind = 'search'")
 
-    # The old web search format and endpoint lived in extra. Move them to the
-    # vendor and base_url columns that every provider row now shares.
     op.execute(
         """
         UPDATE provider_config
@@ -45,8 +43,6 @@ def upgrade() -> None:
         """
     )
 
-    # Existing LLM and embedding rows keep their URLs, models and keys. Their
-    # vendor is read from the URL when one matches a vendor preset.
     op.execute(
         """
         UPDATE provider_config
@@ -63,7 +59,6 @@ def upgrade() -> None:
         """
     )
 
-    # Keep the default/first row of each kind and drop the other rows.
     op.execute(
         """
         DELETE FROM provider_config p
@@ -93,7 +88,6 @@ def upgrade() -> None:
         "kind in ('llm', 'embedding', 'web_search', 'reranker')",
     )
 
-    # Every tenant gets all four fixed rows. Missing kinds start empty.
     op.execute(
         """
         INSERT INTO provider_config (id, tenant_id, kind, vendor, base_url, model, extra)

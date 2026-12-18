@@ -1,6 +1,6 @@
 import uuid
 
-from app.core import queue
+from app.adapters import queue
 
 
 class FakePool:
@@ -44,7 +44,6 @@ async def test_the_job_id_is_the_document_id(monkeypatch) -> None:
     assert name == "ingest_document"
     assert args == (str(document_id),)
     assert kwargs == {"_job_id": f"ingest:{document_id}"}
-    # The old job key, its result and any dead marker are gone first.
     assert pool.deleted == [
         f"arq:job:ingest:{document_id}",
         f"arq:result:ingest:{document_id}",

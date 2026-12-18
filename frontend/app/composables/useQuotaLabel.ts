@@ -1,6 +1,5 @@
 import type { QuotaSnapshot } from './useChatStream'
 
-/** The quota badge text used by chat and the admin playground. */
 export function formatQuotaLabel(quota: QuotaSnapshot | null | undefined): string {
   if (!quota) return ''
   const parts: string[] = []
@@ -42,7 +41,6 @@ function highest(quota: QuotaSnapshot | null | undefined) {
   return { level: 'ok' as const, kind: '', percent: 0 }
 }
 
-/** 'full' at the limit, 'near' from 80%, 'ok' below that, 'none' without limits. */
 export function quotaLevel(
   quota: QuotaSnapshot | null | undefined,
 ): 'none' | 'ok' | 'near' | 'full' {
@@ -56,7 +54,6 @@ export function quotaWarning(quota: QuotaSnapshot | null | undefined): string {
   return ''
 }
 
-/** Usage of one agent shown before a chat starts, e.g. "40 of 50 messages today". */
 export function agentUsageLabel(
   used: { messages: number; tokens: number },
   limit: { messages: number | null; tokens: number | null },
@@ -74,7 +71,6 @@ export function agentUsageLevel(
   return levelOf([ratio(used.messages, limit.messages), ratio(used.tokens, limit.tokens)])
 }
 
-/** The full bar in percent, capped at 100. */
 export function agentUsagePercent(
   used: { messages: number; tokens: number },
   limit: { messages: number | null; tokens: number | null },

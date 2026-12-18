@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.agents.registry import build_tools
 from app.agents.tools.base import ToolContext
-from app.db.models import Agent, AgentTool, AgentVersion, User
+from app.data.models import Agent, AgentTool, AgentVersion, User
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -97,7 +97,7 @@ async def build(env: Env, with_scopes: bool) -> set[str]:
             db=db,
             version=version,
             ctx=make_ctx(env, with_scopes),
-            gateway=FakeGateway(),  # type: ignore[arg-type]
+            gateway=FakeGateway(),
         )
     return set(tools)
 

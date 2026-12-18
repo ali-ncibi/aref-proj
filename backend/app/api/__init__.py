@@ -20,5 +20,7 @@ router.include_router(public_router)
 
 
 @router.get("/health", response_model=HealthOut, tags=["ops"])
+
+
 async def health() -> HealthOut:
     return HealthOut(status="ok", version=settings.app_version)

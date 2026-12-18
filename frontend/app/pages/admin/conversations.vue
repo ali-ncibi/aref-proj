@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { NO_DOCUMENT, useEvalQuestionDraft } from '~/composables/useEvalQuestionDraft'
 import { usePagedList } from '~/composables/usePagedList'
 import { apiErrorMessage } from '~/utils/apiError'
@@ -276,8 +277,8 @@ watch(filters, () => load(true), { deep: true })
           />
           <div v-if="(message.tool_calls ?? []).length" class="flex flex-wrap gap-1">
             <UBadge
-              v-for="(call, index) in message.tool_calls ?? []"
-              :key="index"
+              v-for="(call, idx) in message.tool_calls ?? []"
+              :key="idx"
               color="neutral"
               variant="soft"
               size="sm"

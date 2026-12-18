@@ -12,14 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.db.models import (
+from app.data.models import (
     Agent,
     AgentKnowledgeBase,
     AgentTool,
     AgentVersion,
     Conversation,
 )
-from app.services.agent_schemas import (
+from app.schemas import (
     AgentDetail,
     AgentOut,
     AgentToolOut,
@@ -175,7 +175,6 @@ async def draft(db: AsyncSession, agent: Agent) -> AgentVersion:
             .limit(1)
         )
     created = await add_version(db, agent, base=base, created_by=None)
-    # A read of a published-only agent creates the draft it returns, so keep it.
     await db.commit()
     await db.refresh(created)
     return created
@@ -374,8 +373,6 @@ async def update_agent(
                 )
             )
 
-    # Attaching sources turns the search tool on, unless the caller sent an
-    # explicit tools list. The Knowledge tab must not leave the agent blind.
     if changes.knowledge_bases and changes.tools is None:
         has_search = await db.scalar(
             select(AgentTool.id).where(

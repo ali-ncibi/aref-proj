@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { components } from '~/types/api'
 import type { Citation, QuotaSnapshot } from '~/composables/useChatStream'
+import type { components } from '~/types/api'
+
 import { formatQuotaLabel, quotaLevel, quotaWarning } from '~/composables/useQuotaLabel'
 
 type ConversationDetail = components['schemas']['ConversationDetail']
@@ -62,7 +63,6 @@ function toUi(message: components['schemas']['ChatMessageOut']): UiMessage {
 async function load() {
   const data = await api<ConversationDetail>(`/conversations/${conversationId.value}`)
   conversation.value = data
-  // A failed run still saves the message row; do not show an empty bubble.
   messages.value = data.messages
     .filter((message) => message.role !== 'assistant' || message.content.trim().length > 0)
     .map(toUi)
@@ -90,7 +90,6 @@ function openCitation(citation: Citation) {
   previewOpen.value = true
 }
 
-// The open source lives in the URL, so a reload or a shared link lands on it.
 async function syncQuery() {
   const source = previewOpen.value ? preview.value?.documentId : undefined
   const page = previewOpen.value && preview.value?.page ? String(preview.value.page) : undefined
@@ -129,7 +128,6 @@ onMounted(async () => {
   try {
     agents.value = await api<GrantedAgent[]>('/agents')
     await load()
-    // Show the limit state before the first answer arrives.
     const granted = agents.value.find((item) => item.id === conversation.value?.agent_id)
     if (granted) {
       quota.value = {
@@ -148,7 +146,6 @@ onMounted(async () => {
   loading.value = false
   openFromQuery()
 
-  // The new-chat page hands the first message over as a draft.
   const draft = route.query.draft
   if (typeof draft === 'string' && draft.trim()) {
     input.value = draft.trim()
@@ -213,13 +210,11 @@ async function submit() {
     },
   })
 
-  // A good stream is already the saved answer. A failed or empty run is what
-  // the server knows better, so reload only then.
   if (error.value || !reply.content.trim()) {
     try {
       await load()
     } catch {
-      // keep the streamed answer on screen
+      void 0
     }
   }
 }

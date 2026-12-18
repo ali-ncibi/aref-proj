@@ -12,14 +12,13 @@ from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.db.models import EvalQuestion
-from app.llm.gateway import LLMGateway
+from app.adapters.llm.gateway import LLMGateway
+from app.data.models import EvalQuestion
 
 log = logging.getLogger(__name__)
 
 _CITATION_MARK = re.compile(r"\[\s*\d+(?:\s*[,;]\s*\d+)*\s*\]")
 _NUMBER = re.compile(r"[-+]?\(?[$€£]?\d[\d,]*(?:\.\d+)?\)?")
-# Reference answers are often rounded, for example $8.70B for 8,738 million.
 _NUMERIC_REL_TOL = 0.01
 JUDGE_PROMPT = (
     "You grade answers for a document question-answering test. Compare the candidate answer "

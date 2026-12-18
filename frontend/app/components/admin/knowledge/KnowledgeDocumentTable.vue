@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { formatDate, formatElapsed } from '~/utils/format'
 import { documentStatusColor } from '~/utils/status'
 
@@ -44,7 +45,6 @@ function progressLabel(progress: DocumentProgress | null | undefined) {
 
 function waitLine(document: DocumentOut) {
   const progress = document.progress
-  // Before the worker starts there is no saved state; count from the queue time.
   const seconds = progress
     ? progress.elapsed_seconds
     : Math.max(0, Math.round((Date.now() - new Date(document.updated_at).getTime()) / 1000))

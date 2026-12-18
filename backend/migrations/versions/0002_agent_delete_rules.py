@@ -21,12 +21,10 @@ def _replace(name: str, table: str, column: str, remote: str, ondelete: str | No
 
 
 def upgrade() -> None:
-    # A deleted agent takes its run history with it.
     _replace("run_agent_id_fkey", "run", "agent_id", "agent", "CASCADE")
     _replace(
         "run_agent_version_id_fkey", "run", "agent_version_id", "agent_version", "CASCADE"
     )
-    # Usage totals stay, without an agent to attribute them to.
     _replace("usage_event_agent_id_fkey", "usage_event", "agent_id", "agent", "SET NULL")
 
 

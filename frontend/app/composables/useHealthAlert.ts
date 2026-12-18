@@ -8,19 +8,13 @@ const LOADING_KEY = 'admin-health-loading'
 const FAILED_KEY = 'admin-health-failed'
 const LAST_KEY = 'admin-health-last'
 
-// One timer is shared by the admin layout sidebar badge and the Health page.
 let timer: ReturnType<typeof setInterval> | null = null
 let watchers = 0
 let runner: (() => Promise<void>) | null = null
 
-/**
- * Shared health polling and alerts.
- * Layout and Health page read the same state; only one timer runs.
- */
 export function useHealthAlert() {
   const api = useApi()
   const toast = useToast()
-  // Two missed heartbeats say that the worker stopped.
   const alertMs = useRuntimeConfig().public.workerHealthInterval * 2000
   const health = useState<Health | null>(HEALTH_KEY, () => null)
   const apiDown = useState<boolean>(API_DOWN_KEY, () => false)

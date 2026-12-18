@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import type { PlatformTenant } from '~/types/platform'
+
 import PlatformTenantFormModal from '~/components/platform/TenantFormModal.vue'
 import PlatformTenantPurgeModal from '~/components/platform/TenantPurgeModal.vue'
-import type { PlatformTenant } from '~/types/platform'
 import { apiErrorMessage } from '~/utils/apiError'
 import { formatBytes } from '~/utils/format'
 

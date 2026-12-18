@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.db.models import Agent, ApiKey, Conversation, ConversationView, Message, User
+from app.data.models import Agent, ApiKey, Conversation, ConversationView, Message, User
 
 
 class ConversationAdminError(DomainError):

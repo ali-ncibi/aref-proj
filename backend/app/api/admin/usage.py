@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 
-from app.core.rbac import AdminUser, DbSession
+from app.api.deps import AdminUser, DbSession
 from app.schemas import UsageSummary
 from app.services import usage as usage_service
 
@@ -14,6 +14,8 @@ router = APIRouter()
 
 
 @router.get("/usage", response_model=UsageSummary)
+
+
 async def usage_summary(
     admin: AdminUser,
     db: DbSession,

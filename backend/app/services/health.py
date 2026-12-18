@@ -5,28 +5,14 @@ from __future__ import annotations
 import time
 from typing import Literal
 
-from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.queue import WORKER_HEALTH_KEY, get_pool
 from app.core.config import settings
-from app.core.queue import WORKER_HEALTH_KEY, get_pool
+from app.schemas import HealthCheck, HealthReport
 
-# The worker sets the key with a TTL just above its interval, so the age is read
-# from the TTL: WORKER_HEALTH_INTERVAL + 1 outside, minus the TTL left inside.
 WORKER_INTERVAL_SECONDS = settings.worker_health_interval + 1
-
-
-class HealthCheck(BaseModel):
-    name: str
-    ok: bool
-    detail: str = ""
-    latency_ms: int | None = None
-
-
-class HealthReport(BaseModel):
-    status: Literal["ok", "degraded"]
-    checks: list[HealthCheck]
 
 
 def _elapsed_ms(start: float) -> int:
@@ -77,7 +63,6 @@ async def system_health(db: AsyncSession) -> HealthReport:
         await redis.ping()
         queued = await redis.zcard("arq:queue")
         oldest = await redis.zrange("arq:queue", 0, 0, withscores=True)
-        # The score is the enqueue time in milliseconds.
         wait = int((time.time() * 1000 - oldest[0][1]) / 1000) if oldest else 0
         ok, detail = queue_state(queued, wait)
         checks.append(

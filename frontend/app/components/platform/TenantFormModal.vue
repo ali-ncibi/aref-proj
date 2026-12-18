@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PlatformTenant, TenantCreate, TenantLimits, TenantWrite } from '~/types/platform'
+
 import { apiErrorMessage } from '~/utils/apiError'
 
 const open = defineModel<boolean>('open', { default: false })
@@ -131,7 +132,6 @@ async function save() {
   try {
     if (editing.value && props.tenant) {
       const body: TenantWrite = { ...base, limits: limitsPayload() }
-      // An empty field keeps the stored client secret on the server.
       if (secret) body.oidc_client_secret = secret
       await api(`/platform/tenants/${props.tenant.id}`, { method: 'PATCH', body })
       toast.add({ title: 'Tenant saved', color: 'success' })

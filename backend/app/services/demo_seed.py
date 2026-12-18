@@ -10,10 +10,10 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.vendors import missing_labels
+from app.adapters.queue import enqueue_ingest
 from app.core.config import settings
-from app.core.queue import enqueue_ingest
-from app.core.tenant import reset_scope, scoped_session, set_platform
-from app.db.models import (
+from app.data.models import (
     Agent,
     Document,
     EvalQuestion,
@@ -23,8 +23,8 @@ from app.db.models import (
     Tenant,
     User,
 )
-from app.db.session import get_sessionmaker
-from app.llm.vendors import missing_labels
+from app.data.session import get_sessionmaker
+from app.data.tenant import reset_scope, scoped_session, set_platform
 from app.services import agents as agent_service
 from app.services.documents import (
     DocumentStorageError,
@@ -42,8 +42,6 @@ DEMO_PROMPT = (
     "its source. If the documents do not hold the answer, say so clearly."
 )
 
-# Each item is (filename, title, lines). The seed stores a small, valid PDF with a
-# text layer for each one, so ingestion and answers have clear facts to find.
 DEMO_DOCUMENTS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "employee-handbook.pdf",
@@ -260,7 +258,7 @@ async def _seed_documents(
                         Document.filename == filename,
                     )
                 )
-                if document is None:  # pragma: no cover - defensive
+                if document is None:
                     continue
             else:
                 needs_queue = provider_ready
@@ -282,7 +280,6 @@ async def _seed_documents(
         documents[filename] = document
 
     await db.commit()
-    # Refresh pending docs on later starts after an embedding provider is set.
     for document_id in dict.fromkeys(queue_ids):
         await enqueue_ingest(document_id)
     if queue_ids and not provider_ready:
@@ -304,7 +301,7 @@ async def _seed_agent(
             publish=True,
         )
         agent = await db.get(Agent, detail.id)
-        if agent is None:  # pragma: no cover - just created
+        if agent is None:
             raise RuntimeError("The demo agent could not be created.")
     published = await agent_service.ensure_published_version(
         db,

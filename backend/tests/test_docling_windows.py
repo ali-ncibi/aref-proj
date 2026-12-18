@@ -1,4 +1,4 @@
-from app.ingestion import docling_parser
+from app.adapters.ingestion import docling_parser
 
 
 def test_a_short_file_is_one_pass(monkeypatch) -> None:

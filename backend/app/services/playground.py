@@ -9,20 +9,20 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.vendors import ProviderNotConfigured
 from app.core.errors import DomainError
-from app.core.grants import resolve_grant
-from app.db.models import Agent, AgentVersion, Run, RunStep, User
-from app.llm.vendors import ProviderNotConfigured
-from app.services import quota
-from app.services.agent_config import scopes_for
-from app.services.agent_run import collect_run, finish_run, prepare_run, start_run
-from app.services.playground_schemas import (
+from app.data.grants import resolve_grant
+from app.data.models import Agent, AgentVersion, Run, RunStep, User
+from app.schemas import (
     CitationOut,
     PlaygroundResult,
     QuotaOut,
     RunOut,
     RunStepOut,
 )
+from app.services import quota
+from app.services.agent_config import scopes_for
+from app.services.agent_run import collect_run, finish_run, prepare_run, start_run
 from app.services.quota import QuotaError
 
 
@@ -42,7 +42,6 @@ async def run_playground(
     agent_id = agent.id
     tenant_id = admin.tenant_id
 
-    # The playground counts against the admin's own grant, as chat does.
     grant = await resolve_grant(db, user_id, agent_id)
     if grant is not None:
         try:
@@ -58,7 +57,6 @@ async def run_playground(
         user_id=user_id,
         extra={"playground": True},
     )
-    # The commit expires the draft too; load its fields before the runner reads them.
     await db.refresh(draft)
     setup = await prepare_run(db, tenant_id)
     try:
@@ -113,7 +111,7 @@ async def run_playground(
             finished_at=run.finished_at,
             steps=[RunStepOut.model_validate(step) for step in steps],
         )
-    else:  # pragma: no cover - the run row always exists
+    else:
         run_out = RunOut(
             id=uuid.uuid4(),
             status="failed",

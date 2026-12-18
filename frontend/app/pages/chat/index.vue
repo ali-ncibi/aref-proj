@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import {
   agentUsageLabel,
   agentUsageLevel,
@@ -57,7 +58,6 @@ const usagePercent = computed(() =>
 onMounted(async () => {
   try {
     agents.value = await api<GrantedAgent[]>('/agents')
-    // Start with the only agent selected; with more, the user chooses.
     selectedId.value = agents.value.length === 1 ? agents.value[0]?.id : undefined
   } catch {
     error.value = 'Could not load your agents.'

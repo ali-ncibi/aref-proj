@@ -4,7 +4,6 @@ definePageMeta({ layout: false })
 const { ensureLoaded } = useSession()
 
 onMounted(async () => {
-  // The API sets the session cookie before it redirects here.
   await ensureLoaded(true)
   await navigateTo('/chat')
 })

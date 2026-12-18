@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.core.rbac import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession
 from app.schemas import GrantedAgent
 from app.services.quota import granted_agents_with_usage
 
@@ -10,6 +10,8 @@ router = APIRouter(tags=["chat"])
 
 
 @router.get("/agents", response_model=list[GrantedAgent])
+
+
 async def list_granted_agents(user: CurrentUser, db: DbSession) -> list[GrantedAgent]:
     return [
         GrantedAgent(

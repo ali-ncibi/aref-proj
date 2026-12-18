@@ -6,11 +6,18 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.gateway import LLMGateway
+from app.adapters.llm.vendors import (
+    KIND_LABELS,
+    PROVIDER_KINDS,
+    find_vendor,
+    missing_labels,
+    vendor_specs,
+)
 from app.core.errors import DomainError
 from app.core.security import encrypt_secret
-from app.db.models import ProviderConfig
-from app.llm.gateway import LLMGateway
-from app.llm.vendors import PROVIDER_KINDS, find_vendor, missing_labels
+from app.data.models import ProviderConfig
+from app.schemas import ProviderKindOut, ProviderOut, ProviderVendorOut
 
 
 class ProviderError(DomainError):
@@ -86,7 +93,6 @@ async def update_provider(
         provider.api_key_encrypted = encrypt_secret(key) if key else None
     if "embedding_dim" in changes:
         provider.embedding_dim = changes["embedding_dim"]
-    # An explicit null clears the price, so check which fields the request sent.
     if "input_price" in changes:
         provider.input_price = changes["input_price"]
     if "output_price" in changes:
@@ -112,6 +118,65 @@ async def clear_provider(db: AsyncSession, provider_id: uuid.UUID) -> ProviderCo
     await db.commit()
     await db.refresh(provider)
     return provider
+
+
+def provider_out(provider: ProviderConfig) -> ProviderOut:
+    missing = missing_labels(provider)
+    return ProviderOut(
+        id=provider.id,
+        kind=provider.kind,
+        vendor=provider.vendor or "",
+        base_url=provider.base_url or "",
+        model=provider.model or "",
+        embedding_dim=provider.embedding_dim,
+        input_price=provider.input_price,
+        output_price=provider.output_price,
+        has_api_key=bool(provider.api_key_encrypted),
+        configured=not missing,
+        missing=missing,
+        extra=provider.extra or {},
+    )
+
+
+async def list_providers(db: AsyncSession, tenant_id: uuid.UUID) -> list[ProviderOut]:
+    rows = await ensure_provider_rows(db, tenant_id)
+    return [provider_out(row) for row in rows]
+
+
+def provider_vendor_kinds() -> list[ProviderKindOut]:
+    return [
+        ProviderKindOut(
+            kind=kind,
+            label=KIND_LABELS[kind],
+            vendors=[
+                ProviderVendorOut(
+                    id=spec.id,
+                    label=spec.label,
+                    base_url=spec.base_url,
+                    default_model=spec.default_model,
+                )
+                for spec in vendor_specs(kind)
+            ],
+        )
+        for kind in PROVIDER_KINDS
+    ]
+
+
+async def save_provider(
+    db: AsyncSession, provider_id: uuid.UUID, changes: dict[str, Any]
+) -> ProviderOut:
+    return provider_out(await update_provider(db, provider_id, changes))
+
+
+async def clear_provider_out(
+    db: AsyncSession, provider_id: uuid.UUID
+) -> ProviderOut:
+    return provider_out(await clear_provider(db, provider_id))
+
+
+async def test_provider_by_id(db: AsyncSession, provider_id: uuid.UUID) -> dict:
+    provider = await get_provider(db, provider_id)
+    return await test_provider(db, provider)
 
 
 async def test_provider(db: AsyncSession, provider: ProviderConfig) -> dict:

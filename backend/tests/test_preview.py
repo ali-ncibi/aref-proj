@@ -6,7 +6,7 @@ import zipfile
 import pytest
 from docx import Document
 
-from app.services.office import NoText, extract_text, kind_of
+from app.adapters.office import NoText, extract_text, kind_of
 
 
 def test_kind_of_reads_the_suffix() -> None:

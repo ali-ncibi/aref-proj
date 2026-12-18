@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.core.rbac import DbSession, StaffUser
+from app.api.deps import DbSession, StaffUser
 from app.services.health import HealthReport, system_health
 
 router = APIRouter()
 
 
 @router.get("/health", response_model=HealthReport)
+
+
 async def health(admin: StaffUser, db: DbSession) -> HealthReport:
     return await system_health(db)

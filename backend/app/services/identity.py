@@ -9,8 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
 from app.core.security import hash_password
-from app.core.tenant import current_tenant
-from app.db.models import Conversation, Group, GroupMember, User
+from app.data.models import Conversation, Group, GroupMember, User
+from app.data.tenant import current_tenant
 from app.services.tenant_limits import TenantLimitReached, check_seats
 from app.services.threads import clear_threads
 
@@ -131,7 +131,6 @@ async def delete_group(db: AsyncSession, group_id: uuid.UUID) -> None:
 
 
 async def group_members(db: AsyncSession, group_id: uuid.UUID) -> list[User]:
-    # A group that does not exist has no members; keep this read non-failing.
     rows = await db.scalars(
         select(User)
         .join(GroupMember, GroupMember.user_id == User.id)

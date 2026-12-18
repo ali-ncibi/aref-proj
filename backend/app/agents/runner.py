@@ -15,16 +15,16 @@ from langchain_core.messages import (
 )
 from langgraph.errors import GraphRecursionError
 
+from app.adapters.llm.errors import ProviderNotConfigured, RerankError
+from app.adapters.llm.gateway import LLMGateway
 from app.agents.citations import pick_citations
 from app.agents.graph import get_graph, recursion_limit_for
 from app.agents.prompt import prompt_for
 from app.agents.registry import build_tools
 from app.agents.tools.base import ToolContext
 from app.core.run_types import RunOutcome
-from app.core.tenant import SessionFactory
-from app.db.models import AgentVersion
-from app.llm.errors import ProviderNotConfigured, RerankError
-from app.llm.gateway import LLMGateway
+from app.data.models import AgentVersion
+from app.data.tenant import SessionFactory
 
 log = logging.getLogger(__name__)
 
@@ -150,7 +150,6 @@ class AgentRunner:
                 "system_prompt": prompt_for(version.prompt, text, self.organization),
                 "tool_map": tools,
             },
-            # The step cap is the maximum number of model calls.
             "recursion_limit": recursion_limit_for(version.step_cap),
         }
 
@@ -229,7 +228,6 @@ class AgentRunner:
                                 tokens=0,
                             )
 
-            # Cite only the passages the answer refers to by number.
             picked = pick_citations(ctx.candidates, outcome.text)
             outcome.citations = picked
             if picked:

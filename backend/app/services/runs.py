@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.core.tenant import SessionFactory
-from app.db.models import RunStep
+from app.data.models import RunStep
+from app.data.tenant import SessionFactory
 
 Step = dict[str, Any]
 StepRecorder = Callable[[Step], Awaitable[None]]

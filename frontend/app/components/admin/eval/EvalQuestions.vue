@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { NO_DOCUMENT } from '~/composables/useEvalQuestionDraft'
 
 type EvalQuestion = components['schemas']['EvalQuestionOut']

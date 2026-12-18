@@ -9,14 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.run_config import EVALUATION_FIELD
-from app.core.tenant import reset_scope, set_tenant, tenant_ids
-from app.db.models import ProviderConfig, Run, UsageEvent, User
-from app.db.session import get_sessionmaker
+from app.data.models import ProviderConfig, Run, UsageEvent, User
+from app.data.session import get_sessionmaker
+from app.data.tenant import reset_scope, set_tenant, tenant_ids
 from app.services.quota import public_token_key, token_key
 
-# (input price, output price) per 1M tokens, or None when the LLM row has no prices.
 LLMPrices = tuple[float, float] | None
-# USD per 1M input tokens, or None when the embedding row has no price.
 EmbeddingPrice = float | None
 Prices = tuple[LLMPrices, EmbeddingPrice]
 
@@ -257,7 +255,6 @@ async def refresh_redis_counters(redis: Any) -> int:
     refreshed = 0
     async with get_sessionmaker()() as db:
         try:
-            # One pass per tenant: the roll-up query sees only that tenant.
             for tenant in await tenant_ids(db):
                 await set_tenant(db, tenant)
                 rows = (

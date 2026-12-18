@@ -8,11 +8,13 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters import oidc
+from app.adapters.oidc import OidcError as OidcError
 from app.core.errors import DomainError
-from app.core.grants import EffectiveGrant, resolve_all
 from app.core.security import verify_password
-from app.core.tenant import set_auth_scope, set_platform, set_tenant
-from app.db.models import Tenant, TenantDomain, User
+from app.data.grants import EffectiveGrant, resolve_all
+from app.data.models import Tenant, TenantDomain, User
+from app.data.tenant import set_auth_scope, set_platform, set_tenant
 
 
 class AuthError(DomainError):
@@ -72,7 +74,6 @@ async def login_with_password(
     else:
         user = None
     if user is None:
-        # A platform admin has no tenant, so it is found on its own.
         user = await db.scalar(
             select(User).where(
                 func.lower(User.email) == email, User.is_platform_admin.is_(True)
@@ -92,3 +93,17 @@ async def login_with_password(
 async def load_profile(db: AsyncSession, user: User) -> ProfileData:
     """Load the grants and tenant of an already signed-in user."""
     return await _profile(db, user)
+
+
+async def start_oidc_login(db: AsyncSession, tenant: str) -> tuple[str, str]:
+    """Build the identity provider redirect and the state token."""
+    return await oidc.start_login(db, tenant)
+
+
+async def finish_oidc_login(
+    db: AsyncSession, *, code: str, state: str, stored_state: str | None
+) -> User:
+    """Finish sign-in from the identity provider and return the user."""
+    return await oidc.finish_login(
+        db, code=code, state=state, stored_state=stored_state
+    )

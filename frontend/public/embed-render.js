@@ -1,4 +1,3 @@
-/* Standalone markdown and citation renderer for the Aref embed widget. */
 (function () {
   'use strict'
 
@@ -26,12 +25,10 @@
 
     var text = String(raw || '')
 
-    // Code spans stay literal.
     text = text.replace(/`([^`\n]+)`/g, function (_match, code) {
       return keep('<code>' + escapeHtml(code) + '</code>')
     })
 
-    // Markdown links: only http and https are allowed.
     text = text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, function (_match, label, url) {
       var href = safeHref(url)
       if (!href) return label
@@ -44,10 +41,8 @@
       )
     })
 
-    // Escape the rest before adding any markup.
     text = escapeHtml(text)
 
-    // Citation markers [n] become buttons when the source exists.
     text = text.replace(/\[(\d{1,4})\](?!\()/g, function (match, number) {
       if (!cited[number]) return match
       return keep(
@@ -65,7 +60,6 @@
     text = text.replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
     text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
 
-    // Bare http(s) links in the escaped text.
     text = text.replace(/\bhttps?:\/\/[^\s<>]+/g, function (url) {
       var trail = ''
       while (/[.,;:!?)\]]$/.test(url)) {

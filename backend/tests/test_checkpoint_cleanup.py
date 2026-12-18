@@ -80,7 +80,7 @@ async def test_agent_node_sends_clean_history_and_removes_old_tool_steps() -> No
             "tool_map": {},
         }
     }
-    update = await _agent_node(state, config)  # type: ignore[arg-type]
+    update = await _agent_node(state, config)
     assert [message.type for message in model.messages] == ["system", "human", "ai", "human"]
     assert all(not isinstance(message, ToolMessage) for message in model.messages)
     assert "long passage" not in str([message.content for message in model.messages])
@@ -138,7 +138,6 @@ async def test_graph_state_drops_old_tool_messages_across_turns(
     assert "hidden tool result" not in str(
         [message.content for message in state.values["messages"]]
     )
-    # The model did not see the old tool step on the second turn either.
     second_turn = model.seen[-1]
     assert [message.type for message in second_turn] == ["system", "human", "ai", "human"]
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { apiErrorMessage } from '~/utils/apiError'
 import { formatElapsed } from '~/utils/format'
 
@@ -37,7 +38,6 @@ const selectedPending = computed(() =>
   visibleDocuments.value.some((doc) => doc.status === 'pending'),
 )
 
-// Short text for the spinner badge, so a long file shows a page.
 const activeProgress = computed(
   () => visibleDocuments.value.find((doc) => doc.status === 'pending')?.progress ?? null,
 )
@@ -226,7 +226,6 @@ onMounted(async () => {
   start()
 })
 onUnmounted(stop)
-// loadKbs sets the initial selection; the watch loads categories once per change.
 watch(selected, loadCategories)
 </script>
 

@@ -19,8 +19,6 @@ export function useSession() {
       me.value = await api<Me>('/me')
       loaded.value = true
     } catch {
-      // A 401 is already handled by useApi. Any other failure is transient:
-      // keep a cached user and do not sign the browser out.
       if (issue.value !== ('unauthorized' as AuthIssue)) issue.value = 'transient'
       if (!me.value) loaded.value = false
     }

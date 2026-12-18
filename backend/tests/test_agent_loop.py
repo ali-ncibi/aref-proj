@@ -209,8 +209,8 @@ async def test_runner_reports_the_step_limit_error(monkeypatch: Any) -> None:
     monkeypatch.setattr(runner_module, "get_graph", fake_get_graph)
 
     runner = AgentRunner(
-        gateway=_FakeGateway(model),  # type: ignore[arg-type]
-        session_factory=_fake_session_factory,  # type: ignore[arg-type]
+        gateway=_FakeGateway(model),
+        session_factory=_fake_session_factory,
         organization="",
     )
     version = SimpleNamespace(
@@ -228,7 +228,7 @@ async def test_runner_reports_the_step_limit_error(monkeypatch: Any) -> None:
         async for event in runner.stream(
             run_id=uuid.uuid4(),
             agent_id=uuid.uuid4(),
-            version=version,  # type: ignore[arg-type]
+            version=version,
             user_id=uuid.uuid4(),
             scopes=[],
             thread_id=uuid.uuid4(),
@@ -299,7 +299,6 @@ async def test_checkpoint_resume_continues_the_same_thread_across_turns(
         "ai",
     ]
 
-    # A resumed turn sends only the new user message and uses the current prompt.
     second = config("resume-thread", "Prompt two")
     result = await graph.ainvoke(
         {"messages": [HumanMessage(content="q2")]}, config=second

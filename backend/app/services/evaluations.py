@@ -11,10 +11,10 @@ from typing import Any
 from arq.connections import ArqRedis
 from sqlalchemy import select
 
+from app.adapters.llm.gateway import LLMGateway
 from app.core.config import settings
 from app.core.run_config import evaluation_config
-from app.core.tenant import open_row_scope, scoped_session
-from app.db.models import (
+from app.data.models import (
     Agent,
     AgentVersion,
     EvalQuestion,
@@ -22,7 +22,7 @@ from app.db.models import (
     EvalRun,
     User,
 )
-from app.llm.gateway import LLMGateway
+from app.data.tenant import open_row_scope, scoped_session
 from app.services.agent_config import scopes_for
 from app.services.agent_run import (
     RunOutcome,
@@ -139,7 +139,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
         run = await open_row_scope(db, EvalRun, run_id)
         if run is None or run.status != "running":
             return
-        # Every later session names this tenant, because the job has no request.
         tenant_id = run.tenant_id
         setup = await prepare_run(db, tenant_id)
         agent = await db.get(Agent, run.agent_id)
@@ -155,7 +154,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
             await db.commit()
             return
 
-        # A retried job must not answer the same question twice.
         answered = set(
             (
                 await db.scalars(
@@ -178,7 +176,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
             )
         ).all()
         if not questions and answered:
-            # The whole run was answered before the worker restarted.
             run.status = "completed"
             run.finished_at = datetime.now(UTC)
             await db.commit()
@@ -202,7 +199,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
 
         scopes = await scopes_for(db, version.id)
         run.agent_version_id = version.id
-        # Keep the original size when a retried job answers the rest.
         run.total = max(run.total, len(questions) + len(answered))
         await db.commit()
         await touch(run_id, redis)
@@ -244,8 +240,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                 )
 
                 runner_error = outcome.error
-                # An agent with documents must cite them, or the answer is not
-                # useful. An absent-fact question is the other way round.
                 citation_error = answer_error(
                     expect_absent=question.expect_absent,
                     text=outcome.text,
@@ -278,7 +272,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     and correct is not False
                 )
 
-                # The token report counts every run, evaluations included.
                 await finish_run(
                     db,
                     history_run_id,
@@ -291,7 +284,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     ),
                 )
                 await db.commit()
-        except Exception as exc:  # one bad question must not stop the run
+        except Exception as exc:
             log.exception("evaluation %s question %s failed", run_id, question.id)
             outcome.error = str(exc)[:1000]
 
@@ -306,8 +299,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
         async with scoped_session(tenant_id) as db:
             stored_run = await db.get(EvalRun, run_id)
             if stored_run is None or stored_run.status != "running":
-                # The run was closed while this question was running: keep the
-                # old answer out, and stop here.
                 log.warning("evaluation %s is no longer running, stopping", run_id)
                 return
             db.add(
@@ -339,7 +330,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
 
     async with scoped_session(tenant_id) as db:
         stored_run = await db.get(EvalRun, run_id)
-        # Do not reopen a run that the recovery step already closed.
         if stored_run is not None and stored_run.status == "running":
             stored_run.status = "stopped" if stopped else "completed"
             stored_run.finished_at = datetime.now(UTC)

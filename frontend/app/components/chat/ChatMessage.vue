@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { useCitationMarkdown } from '~/composables/useCitationMarkdown'
 import type { Citation } from '~/composables/useChatStream'
+
+import { useCitationMarkdown } from '~/composables/useCitationMarkdown'
 import { apiErrorMessage } from '~/utils/apiError'
 
 const props = defineProps<{
@@ -33,7 +34,6 @@ function citationAt(number: number) {
   )
 }
 
-// The [n] markers are raw HTML from markdown, so catch their clicks here.
 function onContentClick(event: MouseEvent) {
   const target = event.target as HTMLElement | null
   const link = target?.closest('a.citation-ref')
@@ -72,7 +72,7 @@ async function copyAnswer() {
     copied.value = true
     setTimeout(() => (copied.value = false), 1500)
   } catch {
-    // The clipboard can be blocked; the answer stays selectable.
+    void 0
   }
 }
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
 import { renderMarkdown } from '~/composables/useMarkdown'
 import { apiErrorMessage } from '~/utils/apiError'
 

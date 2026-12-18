@@ -9,11 +9,11 @@ import uuid
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.queue import enqueue_ingest
+from app.adapters.storage import Storage, document_key
 from app.core.errors import DomainError
-from app.core.grants import resolve_all
-from app.core.queue import enqueue_ingest
-from app.db.models import AgentKnowledgeBase, AgentVersion, Chunk, Document, User
-from app.services.storage import Storage, document_key
+from app.data.grants import resolve_all
+from app.data.models import AgentKnowledgeBase, AgentVersion, Chunk, Document, User
 
 log = logging.getLogger(__name__)
 
@@ -138,7 +138,6 @@ async def queue_reindex(db: AsyncSession, documents: list[Document]) -> int:
     await db.commit()
     queued = 0
     for document_id in ids:
-        # A document that already waits for a job is not queued twice.
         if await enqueue_ingest(document_id):
             queued += 1
     return queued

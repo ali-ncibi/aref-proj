@@ -1,4 +1,3 @@
-/** Shared badge colors for domain status values. */
 
 export type BadgeColor = 'success' | 'warning' | 'error' | 'info' | 'neutral'
 

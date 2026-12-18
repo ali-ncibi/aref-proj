@@ -7,15 +7,16 @@ import uuid
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters import pdf_preview
+from app.adapters.ingestion.chunkers import split
+from app.adapters.ingestion.parsers import parse
+from app.adapters.llm.gateway import LLMGateway
+from app.adapters.storage import Storage
 from app.core.config import settings
-from app.core.tenant import open_row_scope, scoped_session
-from app.db.models import Chunk, Document
-from app.ingestion.chunkers import split
-from app.ingestion.parsers import parse
-from app.llm.gateway import LLMGateway
-from app.services import ingest_progress, pdf_preview
+from app.data.models import Chunk, Document
+from app.data.tenant import open_row_scope, scoped_session
+from app.services import ingest_progress
 from app.services import usage as usage_service
-from app.services.storage import Storage
 
 log = logging.getLogger(__name__)
 
@@ -42,13 +43,10 @@ async def ingest_document(document_id: uuid.UUID) -> None:
     """Parse, chunk and embed one document. Safe to run twice."""
     storage = Storage()
     async with scoped_session() as db:
-        # The row names the tenant; every query after this one stays inside it.
         document = await open_row_scope(db, Document, document_id)
         if document is None:
             log.warning("document %s no longer exists", document_id)
             return
-        # A job can outlive its purpose: a reindex ran, or the file was read
-        # before. Only a pending document needs work.
         if document.status != "pending":
             log.info("skip document %s, status is %s", document_id, document.status)
             return
@@ -64,8 +62,6 @@ async def ingest_document(document_id: uuid.UUID) -> None:
                 raise ValueError("No text could be extracted from this file.")
             progress.update(stage="indexing", done=0, total=len(pieces))
 
-            # Find where each passage sits on its page, once. A PDF that cannot
-            # be measured still ingests; only the highlight is lost.
             boxes: list[list[dict]] = [[] for _ in pieces]
             if pdf_preview.is_pdf(document.filename):
                 progress.update(stage="marking", done=0, total=len(pieces))
@@ -73,7 +69,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
                     boxes = await asyncio.to_thread(
                         pdf_preview.boxes_for_pieces, data, pieces, _piece_reporter(progress)
                     )
-                except Exception as exc:  # noqa: BLE001 - the highlight is optional
+                except Exception as exc:
                     log.warning("no boxes for %s: %s", document_id, exc)
 
             gateway = LLMGateway(db)

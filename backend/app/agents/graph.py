@@ -18,9 +18,9 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
+from app.adapters.llm.errors import ProviderNotConfigured, RerankError
 from app.agents.tools.base import SYSTEM_DEFAULT
 from app.core.config import settings
-from app.llm.errors import ProviderNotConfigured, RerankError
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ async def init_checkpointer() -> None:
         _checkpointer = saver
         _checkpointer_cm = cm
         log.info("LangGraph checkpointer: postgres")
-    except Exception as exc:  # pragma: no cover - depends on the database
+    except Exception as exc:
         from langgraph.checkpoint.memory import InMemorySaver
 
         log.warning("Postgres checkpointer unavailable (%s); using memory", exc)
@@ -128,8 +128,6 @@ async def _agent_node(state: AgentState, config: RunnableConfig) -> dict[str, An
     system_prompt = conf.get("system_prompt") or SYSTEM_DEFAULT
     kept, removals = trim_old_tool_messages(list(state["messages"]))
     messages = _normalize(kept)
-    # A resumed thread keeps its old system message. Replace it, because the
-    # organization and language rule can change between turns.
     if messages and isinstance(messages[0], SystemMessage):
         messages = messages[1:]
     messages = [SystemMessage(content=system_prompt), *messages]
@@ -157,7 +155,6 @@ async def _tools_node(state: AgentState, config: RunnableConfig) -> dict[str, An
             result = await tool.ainvoke(call.get("args") or {})
             content = result if isinstance(result, str) else json.dumps(result, default=str)
         except (ProviderNotConfigured, RerankError):
-            # A missing provider or a failed reranker fails the run at call time.
             raise
         except Exception as exc:
             log.warning("Tool %s failed: %s", call.get("name"), exc)
@@ -219,11 +216,11 @@ async def delete_thread(thread_id: uuid.UUID | str) -> None:
     """Remove the saved graph state of one thread, such as a deleted conversation."""
     if _checkpointer is None:
         await init_checkpointer()
-    if _checkpointer is None:  # pragma: no cover - init always sets a saver
+    if _checkpointer is None:
         return
     try:
         await _checkpointer.adelete_thread(str(thread_id))
-    except Exception as exc:  # a failed cleanup must not break the delete
+    except Exception as exc:
         log.warning("Could not delete saved graph state for %s: %s", thread_id, exc)
 
 

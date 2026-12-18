@@ -1,7 +1,3 @@
-/* Aref embeddable chat widget.
- * Add one script tag: <script src="https://aref.example/embed.js" data-key="aref_pk_..." defer></script>
- * Optional data attributes: data-api, data-title, data-accent, data-position="left".
- */
 (function () {
   'use strict'
 
@@ -18,8 +14,6 @@
   var titleOverride = (script.getAttribute('data-title') || '').trim()
   var accent = (script.getAttribute('data-accent') || '').trim() || '#4f46e5'
   var side = script.getAttribute('data-position') === 'left' ? 'left' : 'right'
-  // Set from the stable key id after /agent returns, so a rotated key keeps
-  // the same conversation storage.
   var storageKey = ''
   var syncKey = ''
   var legacyStorageKey = ''
@@ -47,7 +41,6 @@
       if (id) window.localStorage.setItem(storageKey, id)
       else window.localStorage.removeItem(storageKey)
     } catch (error) {
-      // Storage can be blocked in private modes. The chat still works in this page.
     }
   }
 
@@ -212,7 +205,6 @@
     var conversationId = readConversation()
     var busy = false
     var pendingSync = false
-    // Set when another tab clears or replaces the conversation during a stream.
     var superseded = false
 
     document.body.appendChild(host)
@@ -413,7 +405,6 @@
           String(Date.now()) + ':' + Math.random(),
         )
       } catch (error) {
-        // Storage can be blocked in private modes. This tab still works.
       }
     }
 
@@ -436,7 +427,6 @@
       })
     }
 
-    // allowBusy is for the first load, which runs while the input is disabled.
     function loadConversation(allowBusy) {
       if (!conversationId) {
         applyConversation([])

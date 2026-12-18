@@ -23,7 +23,6 @@ const kbSearch = computed(() => builtinSelection.value.search_knowledge_base ?? 
 function togglesKb(kbId: string, checked: boolean) {
   if (checked) {
     scopes.value = [...scopes.value, { knowledge_base_id: kbId, category_id: null }]
-    // A source is useless without the search tool, so turn it on by default.
     builtinSelection.value = { ...builtinSelection.value, search_knowledge_base: true }
   } else {
     scopes.value = scopes.value.filter((scope) => scope.knowledge_base_id !== kbId)
@@ -49,7 +48,6 @@ function kbCategoryItems(kbId: string): CategoryItem[] {
 function setCategories(kbId: string, categoryIds: string[]) {
   const rest = scopes.value.filter((scope) => scope.knowledge_base_id !== kbId)
   const ids = [...new Set(categoryIds)]
-  // No category means the whole base. One scope row per chosen category.
   scopes.value = ids.length
     ? [...rest, ...ids.map((id) => ({ knowledge_base_id: kbId, category_id: id }))]
     : [...rest, { knowledge_base_id: kbId, category_id: null }]

@@ -1,18 +1,14 @@
-import { useId } from 'vue'
 import type { Citation } from '~/composables/useChatStream'
+
+import { useId } from 'vue'
+
 import { createMarkdownRenderer } from '~/composables/useMarkdown'
 
-/**
- * Render an answer as markdown and turn the [n] markers the model writes into
- * links to the matching source entry. Both chat and the playground use this,
- * so their citation behavior stays the same.
- */
 export function useCitationMarkdown(
   content: () => string,
   citations: () => Citation[] | undefined,
 ) {
   const anchorPrefix = useId()
-  // The pattern is the same as the API's: CITATION_MAX_NUMBER digits at most.
   const digits = String(useRuntimeConfig().public.citationMaxNumber).length
   const citationRef = new RegExp(`^\\[(\\d{1,${digits}})\\]`)
 

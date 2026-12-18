@@ -10,7 +10,6 @@ from typing import Any
 class RunOutcome:
     text: str = ""
     citations: list[dict[str, Any]] = field(default_factory=list)
-    # Every document that the tools returned to the model.
     retrieved_documents: list[str] = field(default_factory=list)
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     prompt_tokens: int = 0

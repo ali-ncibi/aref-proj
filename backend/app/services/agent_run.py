@@ -10,12 +10,12 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.llm.gateway import LLMGateway
 from app.core.run_config import base_config
 from app.core.run_types import RunOutcome
-from app.core.tenant import SessionFactory, scoped_session_factory
-from app.db.models import Run
-from app.db.session import get_sessionmaker
-from app.llm.gateway import LLMGateway
+from app.data.models import Run
+from app.data.session import get_sessionmaker
+from app.data.tenant import SessionFactory, scoped_session_factory
 from app.runtime import AgentRunner
 from app.services import usage
 from app.services.organization import organization_for

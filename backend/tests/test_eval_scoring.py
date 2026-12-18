@@ -108,9 +108,7 @@ def test_retrieval_hit_uses_the_expected_document() -> None:
 def test_retrieval_hit_checks_citations_when_the_answer_cites_them() -> None:
     document = "00000000-0000-0000-0000-000000000001"
     other = "00000000-0000-0000-0000-000000000002"
-    # Shown passages do not count when the answer cites a different passage.
     assert retrieval_hit(document, [other, document], [{"document_id": other}]) is False
     assert retrieval_hit(document, [other], [{"document_id": document}]) is True
-    # Without citations, the passages shown to the model are checked.
     assert retrieval_hit(document, [other, document], []) is True
     assert retrieval_hit(document, [other], []) is False

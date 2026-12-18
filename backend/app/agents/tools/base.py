@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agents.prompts import SYSTEM_DEFAULT
-from app.core.tenant import SessionFactory
+from app.data.tenant import SessionFactory
 
 Scope = tuple[uuid.UUID, uuid.UUID | None]
 
@@ -24,13 +24,9 @@ class ToolContext:
     scopes: list[Scope]
     session_factory: SessionFactory
     embed: Callable[[str], Awaitable[list[float]]]
-    # Every passage handed to the model, with the number it was shown under.
     candidates: list[dict[str, Any]] = field(default_factory=list)
-    # Knowledge searches are capped per run so a model cannot loop on a miss.
     search_count: int = 0
     search_cache: dict[str, str] = field(default_factory=dict)
-    # Network and external tools are capped per run too. A repeat of the same
-    # call returns the saved answer instead of calling out again.
     tool_usage: dict[str, int] = field(default_factory=dict)
     tool_cache: dict[tuple[str, str], str] = field(default_factory=dict)
 
@@ -75,10 +71,8 @@ class ToolContext:
                     "document_id": str(item["document_id"]),
                     "title": item["title"],
                     "page": item["page"],
-                    # Saved at ingestion, so the preview needs no second search.
                     "boxes": list(item.get("boxes") or []),
                     "snippet": str(item["text"])[:280],
-                    # The full passage lets the evaluation check the terms.
                     "text": str(item["text"]),
                 }
             )

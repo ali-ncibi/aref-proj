@@ -1,8 +1,7 @@
 """The page preview must find a passage in extracted text and box it per line."""
 
-from app.services.pdf_preview import _boxes, _locate, snippet_for
+from app.adapters.pdf_preview import _boxes, _locate, snippet_for
 
-# One text line at y 700..712, then a second line lower on the page.
 LINES = {"first": (100.0, 712.0), "second": (100.0, 640.0)}
 
 
@@ -24,7 +23,6 @@ def test_locate_ignores_line_breaks():
 
 
 def test_locate_falls_back_to_long_words():
-    # A parser can read a heading before a name that sits at the top of the page.
     page = "Ali Ncibi\nAI / ML Engineer\ncontact@example.com\nSUMMARY\nAI Engineer with experience"
     snippet = "SUMMARY Ali Ncibi AI / ML Engineer contact@example.com"
     found = _locate(page, snippet)
@@ -50,7 +48,7 @@ def test_boxes_make_one_bar_per_line():
     boxes = _boxes(text, start, end, charbox)
     assert len(boxes) == 2
     first, second = boxes
-    assert first[2] - first[0] > 100  # the whole first line
+    assert first[2] - first[0] > 100
     assert first[3] == 712.0
     assert second[3] == 640.0
 

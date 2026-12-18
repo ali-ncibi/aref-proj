@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+
+import EvalResultCard from '~/components/admin/EvalResultCard.vue'
 import { formatDate } from '~/utils/format'
 import { evalStatusColor } from '~/utils/status'
-import EvalResultCard from '~/components/admin/EvalResultCard.vue'
 
 type EvalRun = components['schemas']['EvalRunOut']
 type EvalResult = components['schemas']['EvalResultOut']

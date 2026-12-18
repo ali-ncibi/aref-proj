@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PlatformTenant } from '~/types/platform'
+
 import { apiErrorMessage } from '~/utils/apiError'
 
 const open = defineModel<boolean>('open', { default: false })

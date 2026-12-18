@@ -12,13 +12,11 @@ x-backend: &backend
 
 services:
   postgres:
-    # Postgres 17 + pgvector 1.0.0 + pg_textsearch (BM25, PostgreSQL License).
     build:
       context: .
       dockerfile: deploy/postgres/Dockerfile
     image: aref-postgres-bm25:17
     restart: unless-stopped
-    # pg_textsearch must be preloaded, or CREATE EXTENSION fails.
     command: ["postgres", "-c", "shared_preload_libraries=pg_textsearch"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
@@ -31,7 +29,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-    # Not published: only the api, worker and migrate reach it.
 
   redis:
     image: redis:7.4.12-alpine
@@ -83,7 +80,6 @@ services:
       redis:
         condition: service_healthy
     environment:
-      # The app role has no bypass, so row-level security applies to it.
       DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
       DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
       REDIS_URL: redis://redis:6379/0
@@ -120,7 +116,6 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-      # The values come from the root .env, and only this build gets them.
       args:
         UI_ENV: |
           DEFAULT_TEMPERATURE=${DEFAULT_TEMPERATURE}

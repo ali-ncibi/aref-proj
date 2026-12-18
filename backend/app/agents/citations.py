@@ -7,7 +7,6 @@ from typing import Any
 
 from app.core.config import settings
 
-# A source number has at most the digits of CITATION_MAX_NUMBER (999 by default).
 CITATION_DIGITS = rf"\d{{1,{len(str(settings.citation_max_number))}}}"
 CITATION_GROUP = re.compile(
     rf"\[\s*({CITATION_DIGITS}(?:\s*[,;]\s*{CITATION_DIGITS})*)\s*\]"

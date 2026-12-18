@@ -7,11 +7,11 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.redis import get_redis
 from app.core.errors import DomainError
-from app.core.grants import EffectiveGrant, granted_agents
-from app.core.redis import get_redis
-from app.core.tenant import current_tenant
-from app.db.models import Agent, UsageEvent
+from app.data.grants import EffectiveGrant, granted_agents
+from app.data.models import Agent, UsageEvent
+from app.data.tenant import current_tenant
 from app.services import tenant_limits
 
 
@@ -53,9 +53,6 @@ async def messages_used_today(db: AsyncSession, user_id: uuid.UUID, agent_id: uu
     if cached is not None:
         return cached
     start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    # A run that failed to start still writes a usage row with no completion
-    # tokens. Count only runs that produced an answer, like the live counter,
-    # which gives a failed message back.
     count = await db.scalar(
         select(func.count(UsageEvent.id)).where(
             UsageEvent.user_id == user_id,

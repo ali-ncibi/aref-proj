@@ -8,16 +8,14 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy import text as sql_text
 
+from app.adapters.llm.rerank import rerank
+from app.adapters.llm.vendors import ProviderSnapshot, require_provider_configured
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.db.models import Chunk, Document, ProviderConfig
-from app.llm.rerank import rerank
-from app.llm.vendors import ProviderSnapshot, require_provider_configured
+from app.data.models import Chunk, Document, ProviderConfig
 
 _WORD = re.compile(r"\w+(?:-\w+)*", re.UNICODE)
 
-# The `simple` text config has no stop words, so remove them here. Keep English
-# and French filler words: the corpus is mixed.
 STOP_WORDS = frozenset(
     """
     a about above after again against all am an and any are as at be because been before
@@ -70,8 +68,6 @@ _TITLE_NOISE = frozenset(
         "file",
     }
 )
-# Chunks on one page sit next to each other in the file. Include one chunk
-# before and after each search hit so split tables keep their rows and totals.
 NEIGHBOR_RADIUS = 1
 
 
@@ -110,16 +106,11 @@ def _bm25_query(query: str) -> str | None:
     terms: list[str] = []
     seen: set[str] = set()
     for token in _WORD.findall(query):
-        # The index keeps the hyphen with the part after it: "GRN-617" becomes
-        # 'grn' and '-617'. Keep the whole code so the query builds the same
-        # lexemes, then add the parts for documents that write it without a
-        # hyphen ("whole-bean" in the index, "whole bean" in the question).
         parts = token.split("-") if "-" in token else [token]
         for raw in [token.lower(), *parts] if len(parts) > 1 else parts:
             term = raw.lower()
             if term in seen or term in STOP_WORDS:
                 continue
-            # Keep 2-letter upper-case tokens: HR, IT, EU and similar names.
             if len(term) < 3 and not (len(term) == 2 and raw.isupper()):
                 continue
             seen.add(term)
@@ -185,7 +176,6 @@ async def _same_page_neighbors(ctx: ToolContext, rows: list[Any]) -> dict[Any, l
 
     by_key = {(row.document_id, row.page, row.chunk_index): row for row in found}
     neighbors: dict[Any, list[Any]] = {}
-    # Read the next chunk first: a table continuation follows its heading.
     offsets = sorted(
         [delta for delta in range(-NEIGHBOR_RADIUS, NEIGHBOR_RADIUS + 1) if delta != 0],
         key=lambda delta: (abs(delta), delta < 0),
@@ -219,7 +209,6 @@ async def retrieve(
     scope = _scope_filter(ctx.scopes)
     if scope is None:
         return []
-    # The reranker is required for retrieval. Fail at call time when it is empty.
     require_provider_configured(reranker, "reranker")
 
     vector = await ctx.embed(query)
@@ -249,14 +238,9 @@ async def retrieve(
         )
         vec_rows = (await db.execute(vec_stmt)).all()
 
-        # BM25 through pg_textsearch. `<@>` matches any term and returns the BM25
-        # score as a negative number, so ascending puts the best first. The
-        # score < 0 filter drops rows with no match and keeps the ordered index
-        # scan; a `@@ tsquery` filter would force a seq scan and a sort.
         match_text = _bm25_query(query)
         fts_rows = []
         if match_text is not None:
-            # The text config must match the one on the BM25 index.
             await db.execute(sql_text("SET LOCAL default_text_search_config = 'simple'"))
             score = Chunk.text.op("<@>")(func.to_bm25query(match_text, "ix_chunk_bm25"))
             fts_stmt = (
@@ -277,7 +261,6 @@ async def retrieve(
         rows[row.id] = rows.get(row.id, row)
         scores[row.id] = scores.get(row.id, 0.0) + 1.0 / (settings.rag_rrf_k + rank)
 
-    # A question that names a company should favor that company's documents.
     boost = max(1.0, settings.rag_company_boost)
     for chunk_id, score in list(scores.items()):
         if _names_company(query, str(rows[chunk_id].title or "")):
@@ -305,8 +288,6 @@ async def retrieve(
     seen: set[Any] = set()
     for chunk_id, score in ranked:
         row = rows[chunk_id]
-        # Add the hit first, then the chunks next to it on the same page. This
-        # keeps split tables and their totals together in the model's context.
         for item in [row, *neighbor_map.get(row.id, [])]:
             if item.id in seen:
                 continue

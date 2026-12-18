@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.tenant import current_tenant
-from app.db.models import AuditEvent, ConversationView
+from app.data.models import AuditEvent, ConversationView
+from app.data.tenant import current_tenant
 
 
 @dataclass

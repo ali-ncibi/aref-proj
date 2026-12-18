@@ -3,11 +3,10 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 
-from app.api.errors import to_http
+from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
-from app.core.rbac import AdminUser, DbSession
 from app.schemas import (
     AdminConversationDetail,
     AdminConversationOut,
@@ -15,20 +14,13 @@ from app.schemas import (
     ChatMessageOut,
 )
 from app.services import conversation_admin as service
-from app.services.conversation_admin import ConversationAdminError
 
 router = APIRouter()
 
 
-def _not_found(exc: ConversationAdminError) -> HTTPException:
-    return to_http(
-        exc,
-        {"not_found": status.HTTP_404_NOT_FOUND},
-        default=status.HTTP_404_NOT_FOUND,
-    )
-
-
 @router.get("/conversations", response_model=AdminConversationPage)
+
+
 async def list_conversations(
     admin: AdminUser,
     db: DbSession,
@@ -73,18 +65,17 @@ async def list_conversations(
 
 
 @router.get("/conversations/{conversation_id}", response_model=AdminConversationDetail)
+
+
 async def get_conversation(
     conversation_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> AdminConversationDetail:
-    try:
-        data = await service.get_admin_conversation_detail(
-            db,
-            conversation_id,
-            admin_id=admin.id,
-            admin_email=admin.email,
-        )
-    except ConversationAdminError as exc:
-        raise _not_found(exc) from exc
+    data = await service.get_admin_conversation_detail(
+        db,
+        conversation_id,
+        admin_id=admin.id,
+        admin_email=admin.email,
+    )
     conversation = data.conversation
     return AdminConversationDetail(
         id=conversation.id,

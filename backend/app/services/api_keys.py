@@ -9,10 +9,11 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.public_access import clean_origins
 from app.core.errors import DomainError
-from app.core.public_access import clean_origins
 from app.core.security import generate_api_key
-from app.db.models import Agent, ApiKey, UsageEvent
+from app.data.models import Agent, ApiKey, UsageEvent
+from app.schemas import ApiKeyCreated, ApiKeyOut
 from app.services.audit import record
 from app.services.quota import month_start
 
@@ -26,6 +27,32 @@ class ApiKeyUsage:
     row: ApiKey
     messages_used: int = 0
     tokens_used: int = 0
+
+
+def _out(row: ApiKey, messages_used: int = 0, tokens_used: int = 0) -> ApiKeyOut:
+    return ApiKeyOut(
+        id=row.id,
+        agent_id=row.agent_id,
+        name=row.name,
+        prefix=row.key_prefix,
+        previous_prefix=row.previous_key_prefix,
+        previous_key_expires_at=row.previous_key_expires_at,
+        allowed_origins=list(row.allowed_origins or []),
+        rate_limit_per_minute=row.rate_limit_per_minute,
+        daily_message_limit=row.daily_message_limit,
+        monthly_token_limit=row.monthly_token_limit,
+        expires_at=row.expires_at,
+        is_active=row.is_active,
+        last_used_at=row.last_used_at,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        messages_used_today=messages_used,
+        tokens_used_this_month=tokens_used,
+    )
+
+
+def _usage_out(usage: ApiKeyUsage) -> ApiKeyOut:
+    return _out(usage.row, usage.messages_used, usage.tokens_used)
 
 
 def _aware(value: datetime | None) -> datetime | None:
@@ -93,7 +120,7 @@ def _clean_origins(values: list[str]) -> list[str]:
         raise ApiKeyError("bad_origin", str(exc)) from exc
 
 
-async def list_api_keys(db: AsyncSession, agent_id: uuid.UUID) -> list[ApiKeyUsage]:
+async def list_api_keys(db: AsyncSession, agent_id: uuid.UUID) -> list[ApiKeyOut]:
     await _agent_or_404(db, agent_id)
     rows = (
         await db.scalars(
@@ -104,8 +131,7 @@ async def list_api_keys(db: AsyncSession, agent_id: uuid.UUID) -> list[ApiKeyUsa
     ).all()
     messages, tokens = await _usage(db, [row.id for row in rows])
     return [
-        ApiKeyUsage(row, messages.get(row.id, 0), tokens.get(row.id, 0))
-        for row in rows
+        _out(row, messages.get(row.id, 0), tokens.get(row.id, 0)) for row in rows
     ]
 
 
@@ -121,7 +147,7 @@ async def create_api_key(
     expires_at: datetime | None,
     actor_id: uuid.UUID,
     actor_email: str,
-) -> tuple[ApiKey, str]:
+) -> ApiKeyCreated:
     agent = await _agent_or_404(db, agent_id)
     clean_name = name.strip()
     if not clean_name:
@@ -156,7 +182,7 @@ async def create_api_key(
     )
     await db.commit()
     await db.refresh(row)
-    return row, key
+    return ApiKeyCreated(**_out(row).model_dump(), key=key)
 
 
 async def rotate_api_key(
@@ -166,7 +192,7 @@ async def rotate_api_key(
     *,
     overlap_minutes: int,
     actor_email: str,
-) -> tuple[ApiKey, str]:
+) -> ApiKeyCreated:
     agent = await _agent_or_404(db, agent_id)
     row = await _key_or_404(db, agent, key_id)
     now = datetime.now(UTC)
@@ -194,7 +220,7 @@ async def rotate_api_key(
     )
     await db.commit()
     await db.refresh(row)
-    return row, key
+    return ApiKeyCreated(**_out(row).model_dump(), key=key)
 
 
 async def update_api_key(
@@ -211,7 +237,7 @@ async def update_api_key(
     expires_at: datetime | None,
     is_active: bool | None,
     actor_email: str,
-) -> ApiKeyUsage:
+) -> ApiKeyOut:
     agent = await _agent_or_404(db, agent_id)
     row = await _key_or_404(db, agent, key_id)
     changed: list[str] = []
@@ -238,7 +264,6 @@ async def update_api_key(
         row.monthly_token_limit = monthly_token_limit
         changed.append("monthly token limit")
     if "expires_at" in fields:
-        # A past time is allowed here: it is a simple way to expire a key now.
         row.expires_at = _aware(expires_at)
         changed.append("expiry")
     if "is_active" in fields and is_active is not None:
@@ -256,7 +281,7 @@ async def update_api_key(
     await db.commit()
     await db.refresh(row)
     messages, tokens = await _usage(db, [row.id])
-    return ApiKeyUsage(row, messages.get(row.id, 0), tokens.get(row.id, 0))
+    return _out(row, messages.get(row.id, 0), tokens.get(row.id, 0))
 
 
 async def delete_api_key(
