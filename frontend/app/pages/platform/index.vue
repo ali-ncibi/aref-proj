@@ -13,6 +13,7 @@ const modal = reactive({
   open: false,
   id: '',
   name: '',
+  description: '',
   slug: '',
   domains: '',
   users: '',
@@ -62,6 +63,7 @@ function limitsLabel(row: PlatformTenant): string {
 function reset() {
   modal.id = ''
   modal.name = ''
+  modal.description = ''
   modal.slug = ''
   modal.domains = ''
   modal.users = ''
@@ -109,6 +111,7 @@ function openEdit(row: PlatformTenant) {
   reset()
   modal.id = row.id
   modal.name = row.name
+  modal.description = row.description
   modal.slug = row.slug
   modal.domains = row.domains.join(', ')
   modal.users = limitValue(row.limits.users)
@@ -139,6 +142,7 @@ async function save() {
   }
   const body = {
     name: modal.name.trim(),
+    description: modal.description.trim(),
     slug: modal.slug.trim() || undefined,
     domains: modal.domains
       .split(',')
@@ -331,6 +335,17 @@ onMounted(load)
             <UInput v-model="modal.slug" class="w-full" placeholder="acme" />
           </UFormField>
         </div>
+        <UFormField
+          label="Description"
+          help="Sent to every agent of this company. Say what it does and who it serves."
+        >
+          <UTextarea
+            v-model="modal.description"
+            :rows="5"
+            class="w-full"
+            maxlength="4000"
+          />
+        </UFormField>
         <UFormField label="Email domains" help="Comma separated. A sign-in from these domains lands here.">
           <UInput v-model="modal.domains" class="w-full" placeholder="acme.com, acme.fr" />
         </UFormField>

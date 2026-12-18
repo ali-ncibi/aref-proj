@@ -96,6 +96,10 @@ class Settings(BaseSettings):
     rag_company_boost: float = 1.5
     rag_max_searches: int = 5
     rag_max_terms: int = 12
+    # Per-run caps for the other tools that call the network or a service.
+    web_search_max_searches: int = 3
+    read_url_max_reads: int = 3
+    mcp_max_calls: int = 5
     # Reranker tuning. The vendor, URL, model, key and pacing come from the
     # reranker row in Admin -> Providers, never from this file.
     rag_rerank_candidates: int = 40

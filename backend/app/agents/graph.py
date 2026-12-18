@@ -3,9 +3,17 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from collections.abc import Iterable
 from typing import Annotated, Any, TypedDict
 
-from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
@@ -84,15 +92,49 @@ def _normalize(messages: list[BaseMessage]) -> list[BaseMessage]:
     ]
 
 
+def trim_old_tool_messages(
+    messages: list[BaseMessage],
+) -> tuple[list[BaseMessage], list[RemoveMessage]]:
+    """Keep tool calls and tool results only for the current turn.
+
+    A tool result can be long. Earlier turns keep their questions and answers,
+    so the saved graph state stays small and the model gets clean history.
+    """
+    last_human = -1
+    for index, message in enumerate(messages):
+        if isinstance(message, HumanMessage):
+            last_human = index
+    if last_human <= 0:
+        return list(messages), []
+
+    kept: list[BaseMessage] = []
+    removals: list[RemoveMessage] = []
+    for index, message in enumerate(messages):
+        is_tool_step = isinstance(message, ToolMessage) or (
+            isinstance(message, AIMessage) and bool(message.tool_calls)
+        )
+        if index < last_human and is_tool_step:
+            message_id = getattr(message, "id", None)
+            if message_id:
+                removals.append(RemoveMessage(id=message_id))
+            continue
+        kept.append(message)
+    return kept, removals
+
+
 async def _agent_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
     conf = config.get("configurable") or {}
     model = conf["model"]
     system_prompt = conf.get("system_prompt") or SYSTEM_DEFAULT
-    messages = _normalize(list(state["messages"]))
-    if not messages or not isinstance(messages[0], SystemMessage):
-        messages = [SystemMessage(content=system_prompt)] + messages
+    kept, removals = trim_old_tool_messages(list(state["messages"]))
+    messages = _normalize(kept)
+    # A resumed thread keeps its old system message. Replace it, because the
+    # organization and language rule can change between turns.
+    if messages and isinstance(messages[0], SystemMessage):
+        messages = messages[1:]
+    messages = [SystemMessage(content=system_prompt), *messages]
     response = await model.ainvoke(messages, config=config)
-    return {"messages": [response]}
+    return {"messages": [*removals, response]}
 
 
 async def _tools_node(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
@@ -137,7 +179,16 @@ def _route(state: AgentState) -> str:
     return END
 
 
-def build_graph(step_cap: int) -> Any:
+def recursion_limit_for(step_cap: int) -> int:
+    """The LangGraph step limit for a cap on model calls.
+
+    One model call uses one agent step. If the model asks for tools, the
+    tools step that follows it uses one more graph step.
+    """
+    return max(1, step_cap) * 2
+
+
+def build_graph() -> Any:
     graph = StateGraph(AgentState)
     graph.add_node("agent", _agent_node)
     graph.add_node("tools", _tools_node)
@@ -147,14 +198,14 @@ def build_graph(step_cap: int) -> Any:
     return graph.compile(checkpointer=_checkpointer)
 
 
-async def get_graph(agent_id: uuid.UUID, version: int, step_cap: int) -> Any:
+async def get_graph(agent_id: uuid.UUID, version: int) -> Any:
     """Compile once per agent version. Model and tools arrive per run through config."""
     key = (str(agent_id), str(version))
     cached = _compiled.get(key)
     if cached is None:
         if _checkpointer is None:
             await init_checkpointer()
-        cached = build_graph(step_cap)
+        cached = build_graph()
         _compiled[key] = cached
     return cached
 
@@ -162,3 +213,20 @@ async def get_graph(agent_id: uuid.UUID, version: int, step_cap: int) -> Any:
 def invalidate(agent_id: uuid.UUID) -> None:
     for key in [k for k in _compiled if k[0] == str(agent_id)]:
         _compiled.pop(key, None)
+
+
+async def delete_thread(thread_id: uuid.UUID | str) -> None:
+    """Remove the saved graph state of one thread, such as a deleted conversation."""
+    if _checkpointer is None:
+        await init_checkpointer()
+    if _checkpointer is None:  # pragma: no cover - init always sets a saver
+        return
+    try:
+        await _checkpointer.adelete_thread(str(thread_id))
+    except Exception as exc:  # a failed cleanup must not break the delete
+        log.warning("Could not delete saved graph state for %s: %s", thread_id, exc)
+
+
+async def delete_threads(thread_ids: Iterable[uuid.UUID | str]) -> None:
+    for thread_id in thread_ids:
+        await delete_thread(thread_id)

@@ -219,6 +219,18 @@ class TenantSummary(BaseModel):
     name: str
 
 
+class OrganizationOut(BaseModel):
+    name: str
+    description: str
+    # The exact text that is added to every agent's system prompt.
+    agent_context: str
+
+
+class OrganizationUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+
+
 class MeOut(BaseModel):
     user: UserOut
     grants: list[GrantSummary]
@@ -398,6 +410,7 @@ class EvalQuestionOut(ORMModel):
     agent_id: uuid.UUID
     lang: str
     text: str
+    company: str = ""
     reference_answer: str = ""
     selected: bool
     expected_document_id: uuid.UUID | None = None
@@ -409,6 +422,7 @@ class EvalQuestionCreate(BaseModel):
     agent_id: uuid.UUID
     lang: Literal["en", "fr"] = "en"
     text: str = Field(min_length=1, max_length=2000)
+    company: str = Field(default="", max_length=200)
     reference_answer: str = Field(default="", max_length=4000)
     expected_document_id: uuid.UUID | None = None
     expect_absent: bool = False
@@ -416,6 +430,7 @@ class EvalQuestionCreate(BaseModel):
 
 class EvalQuestionUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=2000)
+    company: str | None = Field(default=None, max_length=200)
     reference_answer: str | None = Field(default=None, max_length=4000)
     selected: bool | None = None
     expected_document_id: uuid.UUID | None = None

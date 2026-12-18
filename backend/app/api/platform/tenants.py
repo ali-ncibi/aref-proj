@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.graph import delete_threads
 from app.api.admin.health import system_health
 from app.api.platform.schemas import (
     PurgeRequest,
@@ -33,6 +34,7 @@ from app.core.redis import get_redis
 from app.core.security import encrypt_secret, hash_password
 from app.db.models import (
     Agent,
+    Conversation,
     Document,
     KnowledgeBase,
     Tenant,
@@ -90,6 +92,7 @@ def _out(tenant: Tenant, domains: list[str], counts: TenantCounts) -> TenantOut:
         id=tenant.id,
         slug=tenant.slug,
         name=tenant.name,
+        description=tenant.description,
         status=tenant.status,
         domains=domains,
         limits=TenantLimits(
@@ -215,7 +218,11 @@ async def create_tenant(body: TenantCreate, user: PlatformUser, db: DbSession) -
             raise _conflict(
                 "domain_taken", f"{', '.join(sorted(taken))} belongs to another tenant."
             )
-    tenant = Tenant(slug=slug, name=body.name.strip() or slug)
+    tenant = Tenant(
+        slug=slug,
+        name=body.name.strip() or slug,
+        description=body.description.strip(),
+    )
     db.add(tenant)
     await db.flush()
     for domain in domains:
@@ -248,6 +255,11 @@ async def update_tenant(
     if body.name is not None and body.name.strip() != tenant.name:
         changes.append(f"name: {tenant.name} -> {body.name.strip()}")
         tenant.name = body.name.strip() or tenant.slug
+    if body.description is not None:
+        description = body.description.strip()
+        if description != tenant.description:
+            tenant.description = description
+            changes.append("description changed")
     if body.status is not None and body.status != tenant.status:
         if body.status not in ("active", "disabled"):
             raise _bad("bad_status", "Use 'active' or 'disabled'.")
@@ -378,6 +390,9 @@ async def purge_tenant(
     document_ids = list(
         await db.scalars(select(Document.id).where(Document.tenant_id == tenant_id))
     )
+    conversation_ids = list(
+        await db.scalars(select(Conversation.id).where(Conversation.tenant_id == tenant_id))
+    )
     patterns = [f"tenant:{tenant_id}:*"]
     patterns += [f"quota:{tenant_id}:pub:*", f"ratelimit:{tenant_id}:pub:*"]
     patterns += [f"quota:msg:{item}:*" for item in user_ids]
@@ -394,6 +409,7 @@ async def purge_tenant(
         f"{len(user_ids)} users, {len(document_ids)} documents, {files} files, {keys} cached keys.",
     )
     await db.commit()
+    await delete_threads(conversation_ids)
     return {
         "ok": True,
         "tenant": {"id": str(tenant_id), "name": name},

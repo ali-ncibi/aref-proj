@@ -817,6 +817,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Organization */
+        get: operations["get_organization_api_admin_organization_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Organization
+         * @description Change the name or the description. A field left out keeps its stored value.
+         */
+        patch: operations["update_organization_api_admin_organization_patch"];
+        trace?: never;
+    };
     "/api/admin/grants": {
         parameters: {
             query?: never;
@@ -2487,6 +2508,11 @@ export interface components {
             /** Text */
             text: string;
             /**
+             * Company
+             * @default
+             */
+            company: string;
+            /**
              * Reference Answer
              * @default
              */
@@ -2516,6 +2542,11 @@ export interface components {
             /** Text */
             text: string;
             /**
+             * Company
+             * @default
+             */
+            company: string;
+            /**
              * Reference Answer
              * @default
              */
@@ -2539,6 +2570,8 @@ export interface components {
         EvalQuestionUpdate: {
             /** Text */
             text?: string | null;
+            /** Company */
+            company?: string | null;
             /** Reference Answer */
             reference_answer?: string | null;
             /** Selected */
@@ -3021,6 +3054,22 @@ export interface components {
              */
             note: string;
         };
+        /** OrganizationOut */
+        OrganizationOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Agent Context */
+            agent_context: string;
+        };
+        /** OrganizationUpdate */
+        OrganizationUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+        };
         /**
          * PageHighlight
          * @description One marked part of a page, in page points with the origin at the top left.
@@ -3399,6 +3448,11 @@ export interface components {
             name: string;
             /** Slug */
             slug: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
             /** Domains */
             domains?: string[];
         };
@@ -3487,6 +3541,8 @@ export interface components {
             slug: string;
             /** Name */
             name: string;
+            /** Description */
+            description: string;
             /** Status */
             status: string;
             /** Domains */
@@ -3524,6 +3580,8 @@ export interface components {
         TenantUpdate: {
             /** Name */
             name?: string | null;
+            /** Description */
+            description?: string | null;
             /** Status */
             status?: string | null;
             /** Domains */
@@ -5539,6 +5597,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_organization_api_admin_organization_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOut"];
+                };
+            };
+        };
+    };
+    update_organization_api_admin_organization_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationOut"];
                 };
             };
             /** @description Validation Error */

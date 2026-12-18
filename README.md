@@ -45,10 +45,13 @@ fills every required field. The Providers page shows what is missing; an agent f
 calls a provider that is not configured.
 
 LLM and embedding vendors use OpenAI-compatible endpoints (`base_url`, `model`, `api_key`).
-Web search supports Tavily, Brave, SearXNG and Serper. Reranker supports Cohere, with adapters
-ready for more vendors. Provider keys are encrypted with `ENCRYPTION_KEY`. For the bundled
+Web search supports Tavily, Brave, SearXNG and Serper. Reranker supports Cohere and Jev
+(TypeSafe System One). Provider keys are encrypted with `ENCRYPTION_KEY`. For the bundled
 SearXNG service, use `http://searxng:8080/search` as its endpoint and enter any API key value
-when the service has no auth.
+when the service has no auth. For Jev, choose one of two routes: TypeSafe
+(`https://api.typesafe.ai/v1/systemone` with a key from `console.typesafe.ai`) or the
+hosted service at `jevtypesafeai.com` (`https://jevtypesafeai.com/api/v1/decide` with a
+`jv_live_` key). The keys are not interchangeable. Use model `jev-latest` on both.
 
 The bundled SearXNG service needs two values in `.env`:
 

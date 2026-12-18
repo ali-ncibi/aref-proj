@@ -24,6 +24,7 @@ const loading = ref(true)
 const questions = ref<EvalQuestion[]>([])
 const documents = ref<DocumentRow[]>([])
 const newQuestion = ref('')
+const newCompany = ref('')
 const newReference = ref('')
 const editingId = ref('')
 const editingText = ref('')
@@ -180,11 +181,13 @@ async function addQuestion() {
         agent_id: agentId.value,
         lang: lang.value,
         text,
+        company: newCompany.value.trim(),
         reference_answer: newReference.value.trim(),
       },
     })
     questions.value = [...questions.value, created]
     newQuestion.value = ''
+    newCompany.value = ''
     newReference.value = ''
   } catch {
     toast.add({ title: 'Could not add the question', color: 'error' })
@@ -222,6 +225,12 @@ async function saveReference(question: EvalQuestion) {
   const value = (question.reference_answer ?? '').trim()
   question.reference_answer = value
   await patchQuestion(question, { reference_answer: value })
+}
+
+async function saveCompany(question: EvalQuestion) {
+  const value = (question.company ?? '').trim()
+  question.company = value
+  await patchQuestion(question, { company: value })
 }
 
 function documentTitle(id: string | null | undefined) {
@@ -278,9 +287,10 @@ function download(name: string, rows: string[][]) {
 function downloadQuestions() {
   const agent = agents.value.find((item) => item.id === agentId.value)
   download(`questions-${agent?.name ?? 'agent'}-${lang.value}.csv`, [
-    ['Question', 'Reference answer', 'Expected document', 'Fact absent'],
+    ['Question', 'Company', 'Reference answer', 'Expected document', 'Fact absent'],
     ...questions.value.map((question) => [
       question.text,
+      question.company ?? '',
       question.reference_answer ?? '',
       documentTitle(question.expected_document_id),
       question.expect_absent ? 'yes' : 'no',
@@ -587,6 +597,13 @@ onUnmounted(stopPolling)
                   @keyup.enter="addQuestion"
                 />
                 <UInput
+                  v-model="newCompany"
+                  placeholder="Company (optional context)"
+                  class="min-w-48"
+                  :disabled="!agentId"
+                  @keyup.enter="addQuestion"
+                />
+                <UInput
                   v-model="newReference"
                   placeholder="Reference answer (optional)"
                   class="min-w-64 flex-1"
@@ -642,6 +659,13 @@ onUnmounted(stopPolling)
                     >
                       {{ question.text }}
                     </button>
+                    <UInput
+                      v-model="question.company"
+                      size="xs"
+                      class="w-64"
+                      placeholder="Company context (optional)"
+                      @blur="saveCompany(question)"
+                    />
                     <USelect
                       :model-value="question.expected_document_id ?? ''"
                       :items="documentItems"

@@ -141,15 +141,26 @@ VENDORS: dict[str, tuple[VendorSpec, ...]] = {
         VendorSpec("serper", "Serper", "https://google.serper.dev/search"),
     ),
     # To add a vendor: add its VendorSpec here, then add an adapter in
-    # app/llm/rerank.py. For example Jev (jevtypesafeai.com) posts each passage
-    # to /api/v1/rag/relevance with a Bearer jv_live_ key and returns a
-    # relevance confidence; it needs its own adapter.
+    # app/llm/rerank.py.
     "reranker": (
         VendorSpec(
             "cohere",
             "Cohere",
             "https://api.cohere.com/v2/rerank",
             "rerank-v5.0-fast",
+        ),
+        VendorSpec(
+            "jev",
+            "Jev (TypeSafe)",
+            "https://api.typesafe.ai/v1/systemone",
+            "jev-latest",
+        ),
+        # jevtypesafeai.com is an independent host with its own jv_live_ keys.
+        VendorSpec(
+            "jev_hosted",
+            "Jev (jevtypesafeai.com)",
+            "https://jevtypesafeai.com/api/v1/decide",
+            "jev-latest",
         ),
     ),
 }

@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, select
 
-from app.agents.graph import invalidate
-from app.agents.runner import AgentRunner, RunOutcome
+from app.agents.graph import delete_threads, invalidate
+from app.agents.runner import AgentRunner, RunOutcome, organization_for
 from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import (
@@ -15,6 +15,7 @@ from app.db.models import (
     AgentKnowledgeBase,
     AgentTool,
     AgentVersion,
+    Conversation,
     Run,
     RunStep,
 )
@@ -395,7 +396,12 @@ async def playground(
     # inside a sync attribute access raises MissingGreenlet.
     run_id = run.id
 
-    runner = AgentRunner(gateway=LLMGateway(db), session_factory=get_sessionmaker())
+    organization = await organization_for(db)
+    runner = AgentRunner(
+        gateway=LLMGateway(db),
+        session_factory=get_sessionmaker(),
+        organization=organization,
+    )
     outcome = RunOutcome()
     try:
         async for _event in runner.stream(
@@ -546,6 +552,10 @@ async def restore_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) ->
 @router.delete("/{agent_id}", status_code=204)
 async def delete_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     agent = await _agent_or_404(db, agent_id)
+    conversation_ids = list(
+        await db.scalars(select(Conversation.id).where(Conversation.agent_id == agent.id))
+    )
     await db.delete(agent)
     await db.commit()
     invalidate(agent_id)
+    await delete_threads(conversation_ids)

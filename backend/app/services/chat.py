@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.runner import AgentRunner, RunOutcome
+from app.agents.runner import AgentRunner, RunOutcome, organization_for
 from app.core.run_config import base_config
 from app.core.tenant import scoped_session_factory
 from app.db.models import (
@@ -151,7 +151,12 @@ async def stream_events(
     scopes = await scopes_for(db, version.id)
     # The stream opens its own sessions, so they carry the tenant with them.
     session_factory = scoped_session_factory(tenant_id)
-    runner = AgentRunner(gateway=LLMGateway(db), session_factory=session_factory)
+    organization = await organization_for(db)
+    runner = AgentRunner(
+        gateway=LLMGateway(db),
+        session_factory=session_factory,
+        organization=organization,
+    )
     outcome = RunOutcome()
     saved = False
     assistant_id: uuid.UUID | None = None

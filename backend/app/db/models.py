@@ -49,6 +49,8 @@ class Tenant(Timestamped, Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
     slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    # Sent to every agent of this tenant as organization context.
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     # A null limit means no limit for this tenant.
     limit_users: Mapped[int | None] = mapped_column(Integer)
@@ -836,6 +838,9 @@ class EvalQuestion(Timestamped, Base):
     )
     lang: Mapped[str] = mapped_column(String(8), nullable=False, default="en")
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Extra context for the agent, such as the company a FinanceBench question
+    # asks about. The question text stays exactly as written.
+    company: Mapped[str] = mapped_column(Text, nullable=False, default="")
     selected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # The document that must be retrieved for this question. Used to score
     # retrieval (recall and hit rate), not the answer text.

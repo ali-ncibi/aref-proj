@@ -42,6 +42,8 @@ def test_numeric_check_matches_commas_rounding_and_percent() -> None:
     assert result.correct is True
     result = check_numeric("$8.70", "The result is $8.7.")
     assert result.correct is True
+    result = check_numeric("$8.70", "The balance was 8.738 billion [1].")
+    assert result.correct is True
 
 
 def test_numeric_check_fails_on_a_wrong_number() -> None:
@@ -49,6 +51,7 @@ def test_numeric_check_fails_on_a_wrong_number() -> None:
     assert result.correct is False
     assert result.method == "numeric"
     assert "1577.00" in result.reason
+    assert check_numeric("$8.70", "The balance was $8.80 billion [1].").correct is False
 
 
 def test_negative_numbers_are_read() -> None:
@@ -100,3 +103,14 @@ def test_retrieval_hit_uses_the_expected_document() -> None:
     assert retrieval_hit(document, [other]) is False
     assert retrieval_hit(None, [document]) is None
     assert CorrectnessResult().correct is None
+
+
+def test_retrieval_hit_checks_citations_when_the_answer_cites_them() -> None:
+    document = "00000000-0000-0000-0000-000000000001"
+    other = "00000000-0000-0000-0000-000000000002"
+    # Shown passages do not count when the answer cites a different passage.
+    assert retrieval_hit(document, [other, document], [{"document_id": other}]) is False
+    assert retrieval_hit(document, [other], [{"document_id": document}]) is True
+    # Without citations, the passages shown to the model are checked.
+    assert retrieval_hit(document, [other, document], []) is True
+    assert retrieval_hit(document, [other], []) is False

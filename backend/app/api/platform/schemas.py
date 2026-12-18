@@ -56,6 +56,7 @@ class TenantOut(BaseModel):
     id: uuid.UUID
     slug: str
     name: str
+    description: str
     status: str
     domains: list[str] = Field(default_factory=list)
     limits: TenantLimits = Field(default_factory=TenantLimits)
@@ -69,6 +70,7 @@ class TenantOut(BaseModel):
 class TenantCreate(BaseModel):
     name: str
     slug: str
+    description: str = Field(default="", max_length=4000)
     domains: list[str] = Field(default_factory=list)
 
 
@@ -76,6 +78,7 @@ class TenantUpdate(BaseModel):
     """Send every limit you want to keep; a null limit means no limit."""
 
     name: str | None = None
+    description: str | None = Field(default=None, max_length=4000)
     status: str | None = None
     domains: list[str] | None = None
     limits: TenantLimitsUpdate | None = None

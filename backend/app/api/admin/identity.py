@@ -5,10 +5,11 @@ import uuid
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
+from app.agents.graph import delete_threads
 from app.core.rbac import AdminUser, DbSession
 from app.core.security import hash_password
 from app.core.tenant import current_tenant
-from app.db.models import Group, GroupMember, User
+from app.db.models import Conversation, Group, GroupMember, User
 from app.schemas import GroupCreate, GroupMembers, GroupOut, UserCreate, UserOut, UserUpdate
 from app.services.tenant_limits import TenantLimitReached, check_seats
 
@@ -90,8 +91,12 @@ async def delete_user(user_id: uuid.UUID, admin: AdminUser, db: DbSession) -> No
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "self_delete", "message": "You cannot delete your own account."},
         )
+    conversation_ids = list(
+        await db.scalars(select(Conversation.id).where(Conversation.user_id == user.id))
+    )
     await db.delete(user)
     await db.commit()
+    await delete_threads(conversation_ids)
 
 
 @router.get("/groups", response_model=list[GroupOut])

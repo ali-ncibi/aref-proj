@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -32,6 +33,34 @@ class ToolContext:
     # Knowledge searches are capped per run so a model cannot loop on a miss.
     search_count: int = 0
     search_cache: dict[str, str] = field(default_factory=dict)
+    # Network and external tools are capped per run too. A repeat of the same
+    # call returns the saved answer instead of calling out again.
+    tool_usage: dict[str, int] = field(default_factory=dict)
+    tool_cache: dict[tuple[str, str], str] = field(default_factory=dict)
+
+    def cached_call(self, name: str, key: str) -> str | None:
+        """Return the saved answer for this exact call, if it was made before."""
+        cached = self.tool_cache.get((name, key))
+        if cached is None:
+            return None
+        return (
+            "This exact call was already made in this run. Do not repeat it. "
+            "Use the answer you already have.\n\n" + cached
+        )
+
+    def cap_reached(self, group: str, limit: int) -> bool:
+        """True when the group used all its calls for this run."""
+        return self.tool_usage.get(group, 0) >= max(0, limit)
+
+    def use_call(self, group: str) -> None:
+        self.tool_usage[group] = self.tool_usage.get(group, 0) + 1
+
+    def save_call(self, name: str, key: str, text: str) -> None:
+        self.tool_cache[(name, key)] = text
+
+    @staticmethod
+    def call_key(args: dict[str, Any]) -> str:
+        return json.dumps(args, sort_keys=True, default=str)
 
     def add_candidates(self, items: list[dict[str, Any]]) -> list[int]:
         """Register passages and return their numbers. The same chunk keeps its number."""

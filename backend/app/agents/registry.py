@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from typing import Any
 
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, StructuredTool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,7 @@ from app.agents.tools.calculator import build_calculator_tool
 from app.agents.tools.rag import build_rag_tool
 from app.agents.tools.read_url import build_read_url_tool
 from app.agents.tools.web_search import build_web_search_tool
+from app.core.config import settings
 from app.db.models import AgentTool, AgentVersion, McpServer, McpTool
 from app.llm.gateway import LLMGateway
 from app.llm.vendors import snapshot_provider
@@ -20,8 +23,41 @@ from app.services.mcp import load_tools
 log = logging.getLogger(__name__)
 
 
+def guard_mcp_tool(tool: BaseTool, ctx: ToolContext) -> BaseTool:
+    """Cap MCP calls per run and return the saved answer for an exact repeat."""
+
+    async def call(**kwargs: Any) -> str:
+        key = ctx.call_key(kwargs)
+        cached = ctx.cached_call(tool.name, key)
+        if cached is not None:
+            return cached
+        if ctx.cap_reached("mcp", settings.mcp_max_calls):
+            return (
+                "The MCP tool limit for this run is reached. Do not call any MCP tool "
+                "again. Answer from the results you have, or say that you cannot find "
+                "the answer."
+            )
+
+        ctx.use_call("mcp")
+        result = await tool.ainvoke(kwargs)
+        text = result if isinstance(result, str) else json.dumps(result, default=str)
+        ctx.save_call(tool.name, key, text)
+        return text
+
+    schema = getattr(tool, "args_schema", None) or {
+        "type": "object",
+        "properties": {},
+    }
+    return StructuredTool.from_function(
+        coroutine=call,
+        name=tool.name,
+        description=tool.description or "",
+        args_schema=schema,
+    )
+
+
 async def _load_mcp_tools(
-    db: AsyncSession, declared: list[AgentTool]
+    db: AsyncSession, declared: list[AgentTool], ctx: ToolContext
 ) -> dict[str, BaseTool]:
     """Connect once per server and keep only the tools the agent selected."""
     selected: dict[str, set[str]] = {}
@@ -59,7 +95,7 @@ async def _load_mcp_tools(
             continue
         for tool in loaded:
             if tool.name in wanted:
-                tools[tool.name] = tool
+                tools[tool.name] = guard_mcp_tool(tool, ctx)
     return tools
 
 
@@ -86,13 +122,13 @@ async def build_tools(
 
     if "web_search" in declared_names:
         provider = snapshot_provider(await gateway.provider_row("web_search"))
-        tools["web_search"] = build_web_search_tool(provider)
+        tools["web_search"] = build_web_search_tool(ctx, provider)
 
     if "calculator" in declared_names:
         tools["calculator"] = build_calculator_tool()
 
     if "read_url" in declared_names:
-        tools["read_url"] = build_read_url_tool()
+        tools["read_url"] = build_read_url_tool(ctx)
 
-    tools.update(await _load_mcp_tools(db, list(declared)))
+    tools.update(await _load_mcp_tools(db, list(declared), ctx))
     return tools

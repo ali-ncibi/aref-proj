@@ -30,6 +30,7 @@ export interface PlatformTenant {
   id: string
   slug: string
   name: string
+  description: string
   status: 'active' | 'disabled'
   domains: string[]
   limits: TenantLimits
@@ -41,6 +42,7 @@ export interface PlatformTenant {
 export interface TenantWrite {
   name?: string
   slug?: string
+  description?: string
   domains?: string[]
   status?: 'active' | 'disabled'
   limits?: Partial<TenantLimits>

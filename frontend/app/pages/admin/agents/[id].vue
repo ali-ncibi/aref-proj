@@ -1000,7 +1000,7 @@ onMounted(async () => {
             <UFormField label="Max output tokens" help="Longest answer the model may write.">
               <UInput v-model="form.max_tokens" type="number" class="w-full" />
             </UFormField>
-            <UFormField label="Step cap" help="Most agent and tool steps in one run.">
+            <UFormField label="Step cap" help="Most model calls in one run.">
               <UInput v-model="form.step_cap" type="number" class="w-full" />
             </UFormField>
           </div>

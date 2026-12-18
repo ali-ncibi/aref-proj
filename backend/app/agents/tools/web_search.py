@@ -7,6 +7,7 @@ import httpx
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 
+from app.agents.tools.base import ToolContext
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
@@ -147,22 +148,44 @@ async def run_web_search(
 
 
 def build_web_search_tool(
+    ctx: ToolContext,
     provider: ProviderConfig | ProviderSnapshot | None,
 ) -> BaseTool:
     async def search(query: str, max_results: int = 5) -> str:
+        key = ctx.call_key(
+            {"query": " ".join(query.lower().split()), "max_results": max_results}
+        )
+        cached = ctx.cached_call("web_search", key)
+        if cached is not None:
+            return cached
+        if ctx.cap_reached("web_search", settings.web_search_max_searches):
+            return (
+                "The web search limit for this run is reached. Do not call web_search "
+                "again. Answer from the results you have, or say that you cannot find "
+                "the answer."
+            )
+
+        ctx.use_call("web_search")
         results = await run_web_search(provider, query, max_results)
         if not results:
-            return "No web results were found."
-        lines = []
-        for index, item in enumerate(results, start=1):
-            lines.append(
-                f"[{index}] {item['title']} ({item['url']})\n{item['content'][:900]}"
-            )
-        return "\n\n".join(lines)
+            text = "No web results were found."
+        else:
+            lines = []
+            for index, item in enumerate(results, start=1):
+                lines.append(
+                    f"[{index}] {item['title']} ({item['url']})\n{item['content'][:900]}"
+                )
+            text = "\n\n".join(lines)
+        ctx.save_call("web_search", key, text)
+        return text
 
     return StructuredTool.from_function(
         coroutine=search,
         name="web_search",
-        description="Search the public web. Use it only when the knowledge base has no answer.",
+        description=(
+            "Search the public web. Use it only when the knowledge base has no answer. "
+            f"Search at most {settings.web_search_max_searches} times per run; do not "
+            "repeat the same query."
+        ),
         args_schema=SearchArgs,
     )

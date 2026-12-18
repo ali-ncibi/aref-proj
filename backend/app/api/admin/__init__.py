@@ -11,6 +11,7 @@ from app.api.admin import (
     health,
     identity,
     knowledge,
+    organization,
     providers,
     tools,
     usage,
@@ -23,6 +24,7 @@ router.include_router(conversations.router)
 router.include_router(audit.router)
 router.include_router(knowledge.router)
 router.include_router(identity.router)
+router.include_router(organization.router)
 router.include_router(grants.router)
 router.include_router(providers.router)
 router.include_router(usage.router)

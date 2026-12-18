@@ -124,6 +124,7 @@ async def create_question(
         agent_id=body.agent_id,
         lang=body.lang,
         text=body.text.strip(),
+        company=body.company.strip(),
         reference_answer=body.reference_answer.strip(),
         selected=True,
         expected_document_id=body.expected_document_id,
@@ -147,6 +148,8 @@ async def update_question(
         )
     if body.text is not None:
         question.text = body.text.strip()
+    if body.company is not None:
+        question.company = body.company.strip()
     if body.reference_answer is not None:
         question.reference_answer = body.reference_answer.strip()
     if body.selected is not None:

@@ -91,6 +91,23 @@ def test_missing_fields_are_reported_for_each_kind() -> None:
     ) == ["headers", "min_interval"]
 
 
+def test_jev_reranker_routes_are_offered_and_valid() -> None:
+    specs = {spec.id: spec for spec in vendor_specs("reranker")}
+    assert specs["jev"].base_url == "https://api.typesafe.ai/v1/systemone"
+    assert specs["jev_hosted"].base_url == "https://jevtypesafeai.com/api/v1/decide"
+    for vendor in ("jev", "jev_hosted"):
+        provider = make_provider(
+            kind="reranker",
+            vendor=vendor,
+            base_url=specs[vendor].base_url,
+            model=specs[vendor].default_model,
+            input_price=None,
+            output_price=None,
+        )
+        assert provider_problems(provider) == []
+        assert require_provider_configured(provider, "reranker").id == vendor
+
+
 def test_custom_headers_reject_secret_names() -> None:
     for name in ("Authorization", "X-API-Key", "Cookie"):
         provider = make_provider(

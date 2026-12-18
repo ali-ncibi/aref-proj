@@ -19,12 +19,13 @@ from langchain_core.messages import (
 from langgraph.errors import GraphRecursionError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.agents.graph import get_graph
+from app.agents.graph import get_graph, recursion_limit_for
 from app.agents.language import detect_language, language_rule
 from app.agents.registry import build_tools
 from app.agents.tools.base import SYSTEM_DEFAULT, ToolContext
 from app.core.config import settings
-from app.db.models import AgentVersion, RunStep
+from app.core.tenant import current_tenant
+from app.db.models import AgentVersion, RunStep, Tenant
 from app.llm.embeddings import embed_texts
 from app.llm.errors import ProviderNotConfigured, RerankError
 from app.llm.gateway import LLMGateway
@@ -44,6 +45,7 @@ class RunOutcome:
     embedding_tokens: int = 0
     error: str | None = None
     error_code: str = "run_failed"
+    truncated: bool = False
 
 
 def _text_of(content: Any) -> str:
@@ -65,6 +67,12 @@ def _usage(message: Any) -> tuple[int, int]:
     return int(meta.get("input_tokens") or 0), int(meta.get("output_tokens") or 0)
 
 
+def was_truncated(message: Any) -> bool:
+    """True when the model stopped because it reached its output token limit."""
+    meta = getattr(message, "response_metadata", None) or {}
+    return str(meta.get("finish_reason") or "").lower() in {"length", "max_tokens"}
+
+
 # A source number has at most the digits of CITATION_MAX_NUMBER (999 by default).
 CITATION_DIGITS = rf"\d{{1,{len(str(settings.citation_max_number))}}}"
 CITATION_GROUP = re.compile(
@@ -80,15 +88,38 @@ def cited_numbers(text: str) -> set[int]:
     return numbers
 
 
-def prompt_for(prompt: str | None, question: str) -> str:
-    """Add the language rule last.
+def organization_block(name: str, description: str) -> str:
+    """The organization profile that every agent reads."""
+    lines: list[str] = []
+    if name.strip():
+        lines.append(f"Organization: {name.strip()}")
+    if description.strip():
+        lines.append(f"Organization description: {description.strip()}")
+    return "\n".join(lines)
+
+
+async def organization_for(db: AsyncSession) -> str:
+    """The organization profile of the current tenant, read on the caller's session."""
+    tenant_id = current_tenant()
+    if tenant_id is None:
+        return ""
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        return ""
+    return organization_block(tenant.name, tenant.description)
+
+
+def prompt_for(prompt: str | None, question: str, organization: str = "") -> str:
+    """Add the organization profile, then the language rule last.
 
     The last line is what the model reads just before it writes, so the
     language rule stays at the end.
     """
-    base = (prompt or SYSTEM_DEFAULT).strip()
-    language = language_rule(detect_language(question))
-    return f"{base}\n\n{language}"
+    parts = [(prompt or SYSTEM_DEFAULT).strip()]
+    if organization.strip():
+        parts.append(organization.strip())
+    parts.append(language_rule(detect_language(question)))
+    return "\n\n".join(parts)
 
 
 def _fail(outcome: RunOutcome, message: str, code: str) -> dict[str, Any]:
@@ -105,9 +136,11 @@ class AgentRunner:
         *,
         gateway: LLMGateway,
         session_factory: async_sessionmaker[AsyncSession],
+        organization: str,
     ) -> None:
         self.gateway = gateway
         self.session_factory = session_factory
+        self.organization = organization
 
     async def _save_step(
         self,
@@ -175,16 +208,16 @@ class AgentRunner:
         if tools:
             model = model.bind_tools(list(tools.values()))
 
-        graph = await get_graph(agent_id, version.version, version.step_cap)
+        graph = await get_graph(agent_id, version.version)
         config = {
             "configurable": {
                 "thread_id": str(thread_id),
                 "model": model,
-                "system_prompt": prompt_for(version.prompt, text),
+                "system_prompt": prompt_for(version.prompt, text, self.organization),
                 "tool_map": tools,
             },
-            # Each loop is an agent step plus a tools step.
-            "recursion_limit": max(3, version.step_cap * 2 + 2),
+            # The step cap is the maximum number of model calls.
+            "recursion_limit": recursion_limit_for(version.step_cap),
         }
 
         try:
@@ -216,6 +249,7 @@ class AgentRunner:
                     messages = (update or {}).get("messages") or []
                     for message in messages:
                         if node == "agent" and isinstance(message, AIMessage):
+                            outcome.truncated = outcome.truncated or was_truncated(message)
                             prompt_tokens, completion_tokens = _usage(message)
                             outcome.prompt_tokens += prompt_tokens
                             outcome.completion_tokens += completion_tokens

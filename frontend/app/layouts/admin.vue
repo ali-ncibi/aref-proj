@@ -18,6 +18,7 @@ const tenantLinks = [
   { label: 'Audit log', to: '/admin/audit', icon: 'i-lucide-scroll-text' },
   { label: 'Tools & MCP', to: '/admin/tools', icon: 'i-lucide-wrench' },
   { label: 'Users', to: '/admin/users', icon: 'i-lucide-users' },
+  { label: 'Organization', to: '/admin/organization', icon: 'i-lucide-building-2' },
   { label: 'Providers', to: '/admin/providers', icon: 'i-lucide-plug' },
 ]
 

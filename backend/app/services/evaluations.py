@@ -16,7 +16,7 @@ from arq.connections import ArqRedis
 from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy import select
 
-from app.agents.runner import AgentRunner, RunOutcome
+from app.agents.runner import AgentRunner, RunOutcome, organization_for
 from app.core.config import settings
 from app.core.run_config import evaluation_config
 from app.db.models import (
@@ -38,13 +38,19 @@ log = logging.getLogger(__name__)
 
 _CITATION_MARK = re.compile(r"\[\s*\d+(?:\s*[,;]\s*\d+)*\s*\]")
 _NUMBER = re.compile(r"[-+]?\(?[$€£]?\d[\d,]*(?:\.\d+)?\)?")
+# Reference answers are often rounded, for example $8.70B for 8,738 million.
+_NUMERIC_REL_TOL = 0.01
 JUDGE_PROMPT = (
     "You grade answers for a document question-answering test. Compare the candidate answer "
     "with the reference answer. Ignore citation markers like [1], formatting, and extra "
-    "explanation. The candidate is correct when it states the same key fact, number, entity, "
-    "or conclusion as the reference answer. Different wording is fine. A missing key fact or a "
-    "wrong number is not correct. Reply with exactly PASS or FAIL on the first line, followed "
-    "by one short sentence that explains why."
+    "explanation. The candidate is correct when it gives the same main conclusion, the same "
+    "requested number(s) or entity, and the reference's main reasons. Treat equivalent "
+    "wording and units as the same: for a margin change, 'declined by 1.7 percentage "
+    "points' matches 'decreased by 1.7%'. Small rounding differences are fine, such as "
+    "36.5% for 36%. Missing minor supporting details does not make the answer wrong when "
+    "the main conclusion and numbers match. A missing or wrong main conclusion, requested "
+    "number, or entity is wrong. Reply with exactly PASS or FAIL on the first line, "
+    "followed by one short sentence that names the matched or missing fact."
 )
 
 
@@ -105,7 +111,9 @@ def check_numeric(reference: str, answer: str) -> CorrectnessResult:
         return CorrectnessResult(None, "", "The reference answer has no number to compare.")
     for value in expected:
         if not any(
-            math.isclose(float(value), float(candidate), rel_tol=1e-4, abs_tol=1e-6)
+            math.isclose(
+                float(value), float(candidate), rel_tol=_NUMERIC_REL_TOL, abs_tol=1e-6
+            )
             for candidate in actual
         ):
             return CorrectnessResult(
@@ -228,12 +236,37 @@ async def check_correctness(
     )
 
 
+def agent_question_text(question: EvalQuestion) -> str:
+    """Add company context for the agent without changing the exact question text."""
+    company = (question.company or "").strip()
+    if not company:
+        return question.text
+    return f"Company: {company}\n\n{question.text}"
+
+
+def truncation_error(truncated: bool) -> str | None:
+    if not truncated:
+        return None
+    return "The answer reached the token limit and was cut off."
+
+
 def retrieval_hit(
-    expected_document_id: uuid.UUID | None, retrieved_documents: list[str]
+    expected_document_id: uuid.UUID | None,
+    shown_documents: list[str],
+    citations: list[dict[str, Any]] | None = None,
 ) -> bool | None:
+    """Check cited passages, or the passages shown when the answer cites none."""
     if expected_document_id is None:
         return None
-    return str(expected_document_id) in {str(item) for item in retrieved_documents}
+    expected = str(expected_document_id)
+    cited = {
+        str(item.get("document_id"))
+        for item in (citations or [])
+        if item.get("document_id") is not None
+    }
+    if cited:
+        return expected in cited
+    return expected in {str(item) for item in shown_documents}
 
 
 def answer_error(
@@ -332,6 +365,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
             return
         # Every later session names this tenant, because the job has no request.
         tenant_id = run.tenant_id
+        organization = await organization_for(db)
         agent = await db.get(Agent, run.agent_id)
         version = await db.scalar(
             select(AgentVersion)
@@ -413,7 +447,11 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
         score_reason = ""
         try:
             async with scoped_session(tenant_id) as db:
-                runner = AgentRunner(gateway=LLMGateway(db), session_factory=session_factory)
+                runner = AgentRunner(
+                    gateway=LLMGateway(db),
+                    session_factory=session_factory,
+                    organization=organization,
+                )
                 history_run = Run(
                     user_id=user_id,
                     agent_id=agent_id,
@@ -433,7 +471,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     user_id=user_id,
                     scopes=scopes,
                     thread_id=uuid.uuid4(),
-                    text=question.text,
+                    text=agent_question_text(question),
                     history=[],
                     outcome=outcome,
                 ):
@@ -460,7 +498,11 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     )
                 outcome.prompt_tokens += correctness.prompt_tokens
                 outcome.completion_tokens += correctness.completion_tokens
-                outcome.error = citation_error or correctness.error
+                outcome.error = (
+                    truncation_error(outcome.truncated)
+                    or citation_error
+                    or correctness.error
+                )
                 correct = correctness.correct
                 score_method = correctness.method
                 score_reason = correctness.reason
@@ -495,7 +537,9 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
             log.exception("evaluation %s question %s failed", run_id, question.id)
             outcome.error = str(exc)[:1000]
 
-        retrieval = retrieval_hit(question.expected_document_id, outcome.retrieved_documents)
+        retrieval = retrieval_hit(
+            question.expected_document_id, outcome.retrieved_documents, outcome.citations
+        )
         duration_ms = int((time.monotonic() - started) * 1000)
         tools = [{"name": name} for name in _tool_names(outcome.tool_calls)]
         answer = outcome.text.strip()

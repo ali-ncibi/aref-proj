@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from app.agents.graph import delete_thread
 from app.core.rbac import CurrentUser, DbSession
 from app.db.models import Agent, AgentVersion, Conversation, Message
 from app.schemas import (
@@ -98,6 +99,7 @@ async def delete_conversation(
     conversation = await _own_conversation(db, conversation_id, user.id)
     await db.delete(conversation)
     await db.commit()
+    await delete_thread(conversation_id)
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
