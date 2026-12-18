@@ -367,10 +367,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Agent Quota
+         * Agent Quota Route
          * @description The admin's own usage for this agent, shown in the playground.
          */
-        get: operations["agent_quota_api_admin_agents__agent_id__quota_get"];
+        get: operations["agent_quota_route_api_admin_agents__agent_id__quota_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -386,8 +386,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Agent Runs */
-        get: operations["agent_runs_api_admin_agents__agent_id__runs_get"];
+        /** Agent Runs Route */
+        get: operations["agent_runs_route_api_admin_agents__agent_id__runs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -934,8 +934,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Clear Provider */
-        post: operations["clear_provider_api_admin_providers__provider_id__clear_post"];
+        /** Clear Provider Route */
+        post: operations["clear_provider_route_api_admin_providers__provider_id__clear_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -968,23 +968,6 @@ export interface paths {
         };
         /** Usage Summary */
         get: operations["usage_summary_api_admin_usage_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/admin/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Run Trace */
-        get: operations["run_trace_api_admin_runs__run_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1158,10 +1141,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Reindex Connector
-         * @description Re-parse every document that this connector copied, with the current parser.
-         */
+        /** Reindex Connector */
         post: operations["reindex_connector_api_admin_connectors__connector_id__reindex_post"];
         delete?: never;
         options?: never;
@@ -1247,10 +1227,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Set Selection
-         * @description Select or clear every question of one agent and language.
-         */
+        /** Set Selection */
         put: operations["set_selection_api_admin_evaluations_questions_selection_put"];
         post?: never;
         delete?: never;
@@ -1352,8 +1329,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** System Health */
-        get: operations["system_health_api_admin_health_get"];
+        /** Health */
+        get: operations["health_api_admin_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1408,7 +1385,7 @@ export interface paths {
         put?: never;
         /**
          * Create Tenant Admin
-         * @description Create the first admin of a company, so it can sign in and add its people.
+         * @description Create an admin of a company, so it can sign in and add its people.
          */
         post: operations["create_tenant_admin_api_platform_tenants__tenant_id__admins_post"];
         delete?: never;
@@ -1653,16 +1630,6 @@ export interface components {
              * @default 0
              */
             offset: number;
-        };
-        /** AdminHealthOut */
-        AdminHealthOut: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "ok" | "degraded";
-            /** Checks */
-            checks: components["schemas"]["HealthCheck"][];
         };
         /** AgentCreate */
         AgentCreate: {
@@ -2114,6 +2081,29 @@ export interface components {
             number?: number | null;
             /** Boxes */
             boxes?: components["schemas"]["PageHighlight"][];
+        };
+        /** CitationOut */
+        CitationOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Page */
+            page?: number | null;
+            /**
+             * Snippet
+             * @default
+             */
+            snippet: string;
+            /** Number */
+            number?: number | null;
+            /** Boxes */
+            boxes?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ConnectorAppOut */
         ConnectorAppOut: {
@@ -2891,6 +2881,16 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** HealthReport */
+        HealthReport: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded";
+            /** Checks */
+            checks: components["schemas"]["HealthCheck"][];
+        };
         /** KbScope */
         KbScope: {
             /**
@@ -3094,7 +3094,7 @@ export interface components {
             /** Answer */
             answer: string;
             /** Citations */
-            citations: components["schemas"]["Citation"][];
+            citations: components["schemas"]["CitationOut"][];
             run: components["schemas"]["RunOut"];
         };
         /** ProviderKindOut */
@@ -3455,6 +3455,18 @@ export interface components {
             description: string;
             /** Domains */
             domains?: string[];
+            /** Admin Email */
+            admin_email?: string | null;
+            /** Admin Password */
+            admin_password?: string | null;
+            /**
+             * Admin Name
+             * @default
+             */
+            admin_name: string;
+            oidc?: components["schemas"]["TenantOidcUpdate"] | null;
+            /** Oidc Client Secret */
+            oidc_client_secret?: string | null;
         };
         /**
          * TenantLimits
@@ -4493,7 +4505,7 @@ export interface operations {
             };
         };
     };
-    agent_quota_api_admin_agents__agent_id__quota_get: {
+    agent_quota_route_api_admin_agents__agent_id__quota_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4524,7 +4536,7 @@ export interface operations {
             };
         };
     };
-    agent_runs_api_admin_agents__agent_id__runs_get: {
+    agent_runs_route_api_admin_agents__agent_id__runs_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -5866,7 +5878,7 @@ export interface operations {
             };
         };
     };
-    clear_provider_api_admin_providers__provider_id__clear_post: {
+    clear_provider_route_api_admin_providers__provider_id__clear_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -5934,7 +5946,7 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
-                period?: string;
+                period?: "day" | "week" | "month";
                 agent_id?: string | null;
                 exclude_evaluations?: boolean;
             };
@@ -5951,37 +5963,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageSummary"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_trace_api_admin_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunOut"];
                 };
             };
             /** @description Validation Error */
@@ -6812,7 +6793,7 @@ export interface operations {
             };
         };
     };
-    system_health_api_admin_health_get: {
+    health_api_admin_health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6827,7 +6808,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminHealthOut"];
+                    "application/json": components["schemas"]["HealthReport"];
                 };
             };
         };
@@ -7009,7 +6990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AdminHealthOut"];
+                    "application/json": components["schemas"]["HealthReport"];
                 };
             };
         };

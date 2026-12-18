@@ -1,43 +1,7 @@
 <script setup lang="ts">
-import type { components } from '~/types/api'
-
-type Health = components['schemas']['AdminHealthOut']
-
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
-const api = useApi()
-
-// The worker writes its heartbeat this often, so a faster refresh shows nothing new.
-const REFRESH_MS = useRuntimeConfig().public.workerHealthInterval * 1000
-
-const health = ref<Health | null>(null)
-const loading = ref(true)
-const failed = ref(false)
-let timer: ReturnType<typeof setInterval> | null = null
-
-// A quiet refresh keeps the page still; the button shows its own spinner.
-async function load(quiet = false) {
-  if (!quiet) loading.value = true
-  try {
-    health.value = await api<Health>('/admin/health')
-    failed.value = false
-  } catch {
-    health.value = null
-    failed.value = true
-  } finally {
-    if (!quiet) loading.value = false
-  }
-}
-
-onMounted(() => {
-  load()
-  timer = setInterval(() => load(true), REFRESH_MS)
-})
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer)
-  timer = null
-})
+const { health, loading, failed, refresh } = useHealthAlert()
 </script>
 
 <template>
@@ -66,7 +30,7 @@ onUnmounted(() => {
             color="neutral"
             variant="outline"
             :loading="loading"
-            @click="load()"
+            @click="refresh()"
           />
         </div>
 

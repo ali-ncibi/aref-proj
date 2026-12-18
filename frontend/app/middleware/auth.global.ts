@@ -3,7 +3,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const path = to.path.replace(/\/+$/, '') || '/'
   if (path === '/login' || path.startsWith('/auth/')) return
 
-  const { ensureLoaded, user } = useSession()
+  const { ensureLoaded, user, authIssue } = useSession()
 
   // Do not call /me when the browser has no session hint: a signed-out
   // visitor would get a 401 in the console and an error during app init.
@@ -15,6 +15,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   await ensureLoaded()
+  // A 401 is handled by useApi; a transient failure must not sign the user out.
+  if (authIssue.value) return
   if (!user.value) {
     clearSessionHint()
     return navigateTo({

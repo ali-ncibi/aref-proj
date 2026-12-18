@@ -111,4 +111,3 @@ async def check_rate_limit(key) -> RateLimitState:
         return RateLimitState(limit=limit, remaining=remaining, reset=reset, allowed=True)
     remaining = max(0, limit - count)
     return RateLimitState(limit=limit, remaining=remaining, reset=reset, allowed=count <= limit)
-

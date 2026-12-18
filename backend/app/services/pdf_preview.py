@@ -6,16 +6,22 @@ import base64
 import io
 import re
 from collections.abc import Callable
+from typing import Any, Protocol, cast
 
 from app.core.config import settings
-
-
-class NotAPdf(Exception):
-    """The document is not a PDF, so it has no pages to render."""
+from app.ingestion.formats import is_pdf as is_pdf
 
 
 class PageMissing(Exception):
     """The requested page number is outside the document."""
+
+
+class _TextPage(Protocol):
+    """The pypdfium2 text page methods used here; the library ships no type stubs."""
+
+    def get_text_range(self) -> str: ...
+
+    def get_charbox(self, index: int, loose: bool = False) -> tuple[float, float, float, float]: ...
 
 
 def _normal(text: str) -> tuple[str, list[int]]:
@@ -79,7 +85,12 @@ def _locate(text: str, snippet: str) -> tuple[int, int] | None:
     return source[span[0]], source[span[1] - 1] + 1
 
 
-def _boxes(text: str, start: int, end: int, charbox) -> list[tuple[float, float, float, float]]:
+def _boxes(
+    text: str,
+    start: int,
+    end: int,
+    charbox: Callable[[int], tuple[float, float, float, float]],
+) -> list[tuple[float, float, float, float]]:
     """Boxes of the characters in the range, merged into one bar per text line."""
     rows: list[list[tuple[float, float, float, float]]] = []
     for index in range(start, end):
@@ -133,7 +144,7 @@ def boxes_for_pieces(
     found: list[list[dict]] = []
     pdf = pdfium.PdfDocument(data)
     try:
-        cache: dict[int, tuple[str, float, object]] = {}
+        cache: dict[int, tuple[str, float, _TextPage]] = {}
         for index, (page, text) in enumerate(pieces, start=1):
             if page is None or page < 1 or page > len(pdf):
                 found.append([])
@@ -181,7 +192,9 @@ def render_page(data: bytes, page: int, snippet: str = "", scale: float = 2.0) -
             boxes = _boxes(text, *found, text_page.get_charbox) if found else []
         finally:
             text_page.close()
-        image = pdf_page.render(scale=scale).to_pil()
+        # pypdfium2 ships no type stubs, so the checker misreads render()'s
+        # scale as int; the library accepts a float factor at runtime.
+        image = cast(Callable[..., Any], pdf_page.render)(scale=scale).to_pil()
         buffer = io.BytesIO()
         image.save(buffer, format="PNG", optimize=True)
     finally:
@@ -202,20 +215,6 @@ def render_page(data: bytes, page: int, snippet: str = "", scale: float = 2.0) -
         "image": f"data:image/png;base64,{encoded}",
         "highlights": highlights,
     }
-
-
-def is_pdf(filename: str) -> bool:
-    return filename.lower().endswith(".pdf")
-
-
-OFFICE_KINDS = {
-    ".docx": "document",
-    ".doc": "document",
-    ".xlsx": "spreadsheet",
-    ".xls": "spreadsheet",
-    ".pptx": "presentation",
-    ".ppt": "presentation",
-}
 
 
 def snippet_for(text: str, limit: int = settings.preview_snippet_chars) -> str:

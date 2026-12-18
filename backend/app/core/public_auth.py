@@ -11,11 +11,11 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.public_access import origin_allowed
 from app.core.security import hash_api_key
 from app.core.tenant import reset_scope, set_auth_scope, set_tenant
 from app.db.models import ApiKey, Tenant
 from app.db.session import get_db
-from app.services.public_access import origin_allowed
 
 
 def _unauthorized() -> HTTPException:

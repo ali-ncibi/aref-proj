@@ -19,12 +19,28 @@ from typing import Any
 from app.core.config import settings
 from app.core.queue import get_pool
 from app.core.tenant import current_tenant
-from app.schemas import DocumentProgress
 
 log = logging.getLogger(__name__)
 
 # The key is cleared when a job starts again; the TTL only covers a dead worker.
 STAGES = ("queued", "reading", "marking", "indexing")
+
+
+class DocumentProgress(dict[str, Any]):
+    """Where a running ingest is, so a long file does not look stuck.
+
+    A mapping keeps the service independent of API response models; attribute
+    access keeps callers simple.
+    """
+
+    def __init__(self, **fields: Any) -> None:
+        super().__init__(**fields)
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
 
 
 def progress_key(document_id: uuid.UUID, tenant_id: uuid.UUID | None = None) -> str:

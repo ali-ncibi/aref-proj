@@ -2,32 +2,35 @@
 
 from __future__ import annotations
 
-import hashlib
+import asyncio
 import logging
 import textwrap
 import uuid
-from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.queue import enqueue_ingest
-from app.core.tenant import scoped_session, set_platform
+from app.core.tenant import reset_scope, scoped_session, set_platform
 from app.db.models import (
     Agent,
-    AgentKnowledgeBase,
-    AgentTool,
-    AgentVersion,
     Document,
     EvalQuestion,
     Grant,
     KnowledgeBase,
+    ProviderConfig,
     Tenant,
     User,
 )
 from app.db.session import get_sessionmaker
-from app.services.storage import Storage, document_key
+from app.llm.vendors import missing_labels
+from app.services import agents as agent_service
+from app.services.documents import (
+    DocumentStorageError,
+    store_document,
+    write_document_file,
+)
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +185,7 @@ async def _default_ids() -> tuple[uuid.UUID, uuid.UUID] | None:
         try:
             await set_platform(db)
             tenant = await db.scalar(select(Tenant).where(Tenant.slug == "default"))
-            if tenant is None:
+            if tenant is None or tenant.status != "active":
                 return None
             admin = await db.scalar(
                 select(User).where(
@@ -194,118 +197,131 @@ async def _default_ids() -> tuple[uuid.UUID, uuid.UUID] | None:
                 return None
             return tenant.id, admin.id
         finally:
-            from app.core.tenant import reset_scope
-
             await reset_scope(db)
+
+
+async def _embedding_ready(db: AsyncSession) -> bool:
+    provider = await db.scalar(
+        select(ProviderConfig).where(ProviderConfig.kind == "embedding").limit(1)
+    )
+    return provider is not None and not missing_labels(provider)
+
+
+async def _upload_with_retry(
+    db: AsyncSession, document: Document, data: bytes
+) -> bool:
+    """Store one demo file, retrying transient object-store failures."""
+    for attempt in range(3):
+        try:
+            await write_document_file(db, document, data)
+            return True
+        except DocumentStorageError:
+            if attempt < 2:
+                log.warning(
+                    "demo PDF upload failed for %s; retry %s", document.filename, attempt + 2
+                )
+                await asyncio.sleep(1)
+    log.error("demo PDF upload failed for %s: %s", document.filename, document.error)
+    return False
 
 
 async def _seed_documents(
     db: AsyncSession, tenant_id: uuid.UUID, kb: KnowledgeBase
-) -> dict[str, Document]:
+) -> tuple[dict[str, Document], bool]:
     documents: dict[str, Document] = {}
-    new_ids: list[uuid.UUID] = []
-    storage = Storage()
+    queue_ids: list[uuid.UUID] = []
+    provider_ready = await _embedding_ready(db)
     for filename, title, lines in DEMO_DOCUMENTS:
+        data = make_demo_pdf(title, lines)
         document = await db.scalar(
             select(Document).where(
                 Document.knowledge_base_id == kb.id,
                 Document.filename == filename,
             )
         )
+        needs_queue = False
         if document is None:
-            data = make_demo_pdf(title, lines)
-            document = Document(
-                tenant_id=tenant_id,
-                knowledge_base_id=kb.id,
-                title=title,
-                filename=filename,
-                content_type="application/pdf",
-                size_bytes=len(data),
-                s3_key="",
-                source="upload",
-                content_hash=hashlib.sha256(data).hexdigest(),
-                status="pending",
-            )
-            db.add(document)
-            await db.flush()
-            document.s3_key = document_key(document.id, filename)
             try:
-                await storage.put_bytes(document.s3_key, data, "application/pdf")
-            except Exception as exc:
-                document.status = "failed"
-                document.error = f"Upload to the object store failed: {exc}"[:1000]
-                log.error("demo PDF upload failed for %s: %s", filename, exc)
+                document = await store_document(
+                    db,
+                    knowledge_base_id=kb.id,
+                    title=title,
+                    filename=filename,
+                    content_type="application/pdf",
+                    data=data,
+                    source="upload",
+                    tenant_id=tenant_id,
+                    enqueue=False,
+                )
+            except DocumentStorageError:
+                document = await db.scalar(
+                    select(Document).where(
+                        Document.knowledge_base_id == kb.id,
+                        Document.filename == filename,
+                    )
+                )
+                if document is None:  # pragma: no cover - defensive
+                    continue
             else:
-                new_ids.append(document.id)
+                needs_queue = provider_ready
+        else:
+            error = (document.error or "").lower()
+            upload_failed = error.startswith("upload to the object store failed")
+            provider_missing = "embedding provider is not configured" in error
+            if upload_failed or not document.s3_key:
+                if await _upload_with_retry(db, document, data):
+                    needs_queue = provider_ready
+            elif provider_missing:
+                document.status = "pending"
+                document.error = None
+                needs_queue = provider_ready
+            elif document.status == "pending":
+                needs_queue = provider_ready
+        if needs_queue:
+            queue_ids.append(document.id)
         documents[filename] = document
+
     await db.commit()
-    for document_id in new_ids:
+    # Refresh pending docs on later starts after an embedding provider is set.
+    for document_id in dict.fromkeys(queue_ids):
         await enqueue_ingest(document_id)
-    return documents
+    if queue_ids and not provider_ready:
+        log.info("demo PDFs stay pending until an embedding provider is configured")
+    return documents, provider_ready
 
 
 async def _seed_agent(
     db: AsyncSession, tenant_id: uuid.UUID, admin_id: uuid.UUID, kb: KnowledgeBase
 ) -> Agent:
-    agent = await db.scalar(
-        select(Agent).where(Agent.name == DEMO_AGENT_NAME)
+    agent = await db.scalar(select(Agent).where(Agent.name == DEMO_AGENT_NAME))
+    if agent is None:
+        detail = await agent_service.create_agent(
+            db,
+            name=DEMO_AGENT_NAME,
+            description="Answers questions from the demo knowledge base.",
+            created_by=admin_id,
+            initial=agent_service.AgentVersionInput(prompt=DEMO_PROMPT, model=""),
+            publish=True,
+        )
+        agent = await db.get(Agent, detail.id)
+        if agent is None:  # pragma: no cover - just created
+            raise RuntimeError("The demo agent could not be created.")
+    published = await agent_service.ensure_published_version(
+        db,
+        agent,
+        admin_id=admin_id,
+        default_prompt=DEMO_PROMPT,
     )
-    if agent is not None:
-        return agent
-    agent = Agent(
-        tenant_id=tenant_id,
-        name=DEMO_AGENT_NAME,
-        description="Answers questions from the demo knowledge base.",
-        status="published",
-        created_by=admin_id,
-    )
-    db.add(agent)
-    await db.flush()
-    version = AgentVersion(
-        tenant_id=tenant_id,
-        agent_id=agent.id,
-        version=1,
-        prompt=DEMO_PROMPT,
-        model="",
-        temperature=settings.default_temperature,
-        max_tokens=settings.max_output_tokens,
-        step_cap=settings.default_step_cap,
-        published_at=datetime.now(UTC),
-        created_by=admin_id,
-    )
-    db.add(version)
-    await db.flush()
-    agent.published_version_id = version.id
-    draft = AgentVersion(
-        tenant_id=tenant_id,
-        agent_id=agent.id,
-        version=2,
-        prompt=DEMO_PROMPT,
-        model="",
-        temperature=settings.default_temperature,
-        max_tokens=settings.max_output_tokens,
-        step_cap=settings.default_step_cap,
-        created_by=admin_id,
-    )
-    db.add(draft)
-    await db.flush()
-    for target_id in (version.id, draft.id):
+    current_draft = await agent_service.draft(db, agent)
+    if not current_draft.prompt.strip() and published.prompt.strip():
+        current_draft.prompt = published.prompt
+    for version in (published, current_draft):
         for name in ("search_knowledge_base", "web_search"):
-            db.add(
-                AgentTool(
-                    tenant_id=tenant_id,
-                    agent_version_id=target_id,
-                    name=name,
-                    kind="builtin",
-                    config={},
-                )
+            await agent_service.ensure_tool(
+                db, version.id, agent_service.AgentToolSpec(name=name)
             )
-        db.add(
-            AgentKnowledgeBase(
-                tenant_id=tenant_id,
-                agent_version_id=target_id,
-                knowledge_base_id=kb.id,
-            )
+        await agent_service.ensure_scope(
+            db, version.id, knowledge_base_id=kb.id
         )
     grant = await db.scalar(
         select(Grant).where(Grant.user_id == admin_id, Grant.agent_id == agent.id)
@@ -321,6 +337,7 @@ async def _seed_agent(
             )
         )
     await db.commit()
+    await db.refresh(agent)
     return agent
 
 
@@ -330,29 +347,32 @@ async def _seed_questions(
     agent: Agent,
     documents: dict[str, Document],
 ) -> None:
-    existing = await db.scalar(
-        select(func.count()).select_from(EvalQuestion).where(EvalQuestion.agent_id == agent.id)
-    )
-    if existing:
-        return
+    rows = (
+        await db.scalars(select(EvalQuestion).where(EvalQuestion.agent_id == agent.id))
+    ).all()
+    by_text = {row.text: row for row in rows}
     for text, reference, filename in DEMO_QUESTIONS:
         document = documents.get(filename)
-        db.add(
-            EvalQuestion(
-                tenant_id=tenant_id,
-                agent_id=agent.id,
-                lang="en",
-                text=text,
-                reference_answer=reference,
-                expected_document_id=document.id if document is not None else None,
-                selected=True,
+        row = by_text.get(text)
+        if row is None:
+            db.add(
+                EvalQuestion(
+                    tenant_id=tenant_id,
+                    agent_id=agent.id,
+                    lang="en",
+                    text=text,
+                    reference_answer=reference,
+                    expected_document_id=document.id if document is not None else None,
+                    selected=True,
+                )
             )
-        )
+        elif row.expected_document_id is None and document is not None:
+            row.expected_document_id = document.id
     await db.commit()
 
 
 async def seed_demo_default() -> None:
-    """Create the demo knowledge base, PDFs, agent and eval set once."""
+    """Create and repair the demo knowledge base, PDFs, agent and eval set."""
     ids = await _default_ids()
     if ids is None:
         return
@@ -370,11 +390,12 @@ async def seed_demo_default() -> None:
             db.add(kb)
             await db.commit()
             await db.refresh(kb)
-        documents = await _seed_documents(db, tenant_id, kb)
+        documents, provider_ready = await _seed_documents(db, tenant_id, kb)
         agent = await _seed_agent(db, tenant_id, admin_id, kb)
         await _seed_questions(db, tenant_id, agent, documents)
         log.info(
-            "demo organization seed ready: %s documents, agent %s",
+            "demo organization seed ready: %s documents, agent %s, embedding ready: %s",
             len(documents),
             agent.id,
+            provider_ready,
         )

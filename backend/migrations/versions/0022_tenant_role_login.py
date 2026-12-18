@@ -11,12 +11,11 @@ Create Date: 2026-12-14
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 
 from alembic import op
 from sqlalchemy import text
-
-from app.core.config import settings
 
 revision: str = "0022_tenant_role_login"
 down_revision: str | Sequence[str] | None = "0021_tenants"
@@ -27,7 +26,7 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     bind = op.get_bind()
     password = bind.execute(
-        text("SELECT quote_literal(:pw)"), {"pw": settings.app_db_password}
+        text("SELECT quote_literal(:pw)"), {"pw": os.environ.get("APP_DB_PASSWORD", "aref")}
     ).scalar_one()
     op.execute(f"ALTER ROLE aref_app LOGIN PASSWORD {password}")
     op.execute("GRANT aref_app TO CURRENT_USER")

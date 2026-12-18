@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from app.core.config import settings
+from app.core.http import httpx_client
 
 
 class ProviderHttpError(RuntimeError):
@@ -80,9 +80,7 @@ def pacer_for(key: str, interval: float = 0.0) -> Pacer:
 @asynccontextmanager
 async def provider_client(timeout: float) -> AsyncIterator[httpx.AsyncClient]:
     """One client for a provider call, with the configured proxy and timeout."""
-    async with httpx.AsyncClient(
-        timeout=timeout, proxy=settings.outbound_proxy or None
-    ) as client:
+    async with httpx_client(timeout=timeout) as client:
         yield client
 
 

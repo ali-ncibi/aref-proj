@@ -1,286 +1,79 @@
-"""Google Drive connectors: OAuth, Drive client and sync use cases."""
+"""Connector admin and Google Drive sync use cases."""
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import secrets
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
 from urllib.parse import urlencode
 
-import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.errors import DomainError
 from app.core.queue import enqueue_ingest, enqueue_sync
 from app.core.redis import get_redis
 from app.core.security import decrypt_secret, encrypt_secret
 from app.core.tenant import open_row_scope, scoped_session
-from app.db.models import Chunk, Connector, ConnectorApp, Document, KnowledgeBase
-from app.ingestion.parsers import HTML_SUFFIXES, TEXT_SUFFIXES
-from app.schemas import (
+from app.db.models import Connector, ConnectorApp, Document, KnowledgeBase
+from app.services.audit import record
+from app.services.connector_schemas import (
     ConnectorAppOut,
     ConnectorAppUpdate,
     ConnectorCreate,
     ConnectorOut,
     ConnectorUpdate,
-    ReindexOut,
 )
-from app.services.audit import record
-from app.services.documents import queue_reindex
-from app.services.storage import Storage, document_key
+from app.services.documents import (
+    delete_document,
+    queue_reindex,
+    store_document,
+    write_document_file,
+)
+from app.services.drive import (
+    DEFAULT_SCOPES,
+    DRIVE,
+    DriveClient,
+    DriveError,
+    RemoteEntry,
+    account_email,
+    authorize_url,
+    drive_client,
+    exchange_code,
+)
 
 log = logging.getLogger(__name__)
 
-DRIVE = "drive"
-AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-TOKEN_URL = "https://oauth2.googleapis.com/token"
-USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
-FILES_URL = "https://www.googleapis.com/drive/v3/files"
-DEFAULT_SCOPES = "openid email https://www.googleapis.com/auth/drive.readonly"
-FOLDER_MIME = "application/vnd.google-apps.folder"
-EXPORT_MIME = {
-    "application/vnd.google-apps.document": ("application/pdf", ".pdf"),
-    "application/vnd.google-apps.spreadsheet": ("text/csv", ".csv"),
-    "application/vnd.google-apps.presentation": ("application/pdf", ".pdf"),
-    "application/vnd.google-apps.drawing": ("application/pdf", ".pdf"),
-}
-SUPPORTED_SUFFIXES = {".pdf", ".docx"} | TEXT_SUFFIXES | HTML_SUFFIXES
+__all__ = [
+    "ConnectorError",
+    "DriveClient",
+    "DriveError",
+    "RemoteEntry",
+    "account_email",
+    "authorize_url",
+    "complete_drive_oauth",
+    "create_connector",
+    "delete_connector",
+    "drive_client",
+    "exchange_code",
+    "list_connector_apps",
+    "list_connectors",
+    "pop_oauth_state",
+    "reindex_connector",
+    "return_path",
+    "save_connector_app",
+    "start_drive_oauth",
+    "start_sync",
+    "sync_connector",
+    "update_connector",
+]
 
 
-class ConnectorError(Exception):
-    """A connector use case failed with an HTTP-shaped error."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-
-
-class DriveError(Exception):
-    """A Drive call failed. The message is safe to show to an admin."""
-
-
-@dataclass
-class RemoteEntry:
-    """One file in the remote folder, without its bytes."""
-
-    external_id: str
-    filename: str
-    content_type: str
-    version: str
-    export_mime: str = ""
-
-
-def authorize_url(client_id: str, redirect_uri: str, scopes: str, state: str) -> str:
-    params = {
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "scope": scopes or DEFAULT_SCOPES,
-        "access_type": "offline",
-        "prompt": "consent",
-        "include_granted_scopes": "true",
-        "state": state,
-    }
-    return f"{AUTH_URL}?{httpx.QueryParams(params)}"
-
-
-async def exchange_code(
-    client_id: str, client_secret: str, redirect_uri: str, code: str
-) -> dict:
-    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
-        response = await client.post(
-            TOKEN_URL,
-            data={
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "redirect_uri": redirect_uri,
-                "code": code,
-                "grant_type": "authorization_code",
-            },
-        )
-    if response.status_code != 200:
-        raise DriveError(f"Google rejected the sign-in: {response.text[:300]}")
-    return response.json()
-
-
-async def refresh_access_token(
-    client_id: str, client_secret: str, refresh_token: str
-) -> str:
-    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
-        response = await client.post(
-            TOKEN_URL,
-            data={
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "refresh_token": refresh_token,
-                "grant_type": "refresh_token",
-            },
-        )
-    if response.status_code != 200:
-        raise DriveError(
-            "Google refused the stored token. Connect the Drive account again."
-        )
-    return response.json()["access_token"]
-
-
-async def account_email(access_token: str) -> str:
-    async with httpx.AsyncClient(timeout=settings.drive_timeout) as client:
-        response = await client.get(
-            USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"}
-        )
-    if response.status_code != 200:
-        return ""
-    return str(response.json().get("email") or "")
-
-
-class DriveClient:
-    """List and download the files of one connected account."""
-
-    def __init__(self, client_id: str, client_secret: str, refresh_token: str) -> None:
-        self.client_id = client_id
-        self.client_secret = client_secret
-        self.refresh_token = refresh_token
-        self._token = ""
-        self._http: httpx.AsyncClient | None = None
-
-    async def __aenter__(self) -> DriveClient:
-        self._token = await refresh_access_token(
-            self.client_id, self.client_secret, self.refresh_token
-        )
-        self._http = httpx.AsyncClient(
-            timeout=settings.drive_timeout, headers={"Authorization": f"Bearer {self._token}"}
-        )
-        return self
-
-    async def __aexit__(self, *exc_info: object) -> None:
-        if self._http is not None:
-            await self._http.aclose()
-            self._http = None
-
-    async def _get(self, url: str, params: dict[str, str]) -> httpx.Response:
-        assert self._http is not None
-        response = await self._http.get(url, params=params)
-        if response.status_code == 401:
-            raise DriveError("Google refused the stored token. Connect the Drive account again.")
-        if response.status_code == 403:
-            raise DriveError("Google denied access to this folder. Check the sharing.")
-        if response.status_code >= 400:
-            raise DriveError(f"Drive returned {response.status_code}: {response.text[:200]}")
-        return response
-
-    async def _children(self, folder_id: str) -> list[dict]:
-        """Every file and folder directly inside one folder, with paging."""
-        items: list[dict] = []
-        token = ""
-        while True:
-            params = {
-                "q": f"'{folder_id}' in parents and trashed = false",
-                "fields": (
-                    "nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,size)"
-                ),
-                "pageSize": "1000",
-                "supportsAllDrives": "true",
-                "includeItemsFromAllDrives": "true",
-            }
-            if token:
-                params["pageToken"] = token
-            body = (await self._get(FILES_URL, params)).json()
-            items.extend(body.get("files") or [])
-            token = body.get("nextPageToken") or ""
-            if not token:
-                return items
-
-    async def list_entries(self, folder_id: str) -> list[RemoteEntry]:
-        """Walk the folder tree and return the files we can parse."""
-        entries: list[RemoteEntry] = []
-        pending = [folder_id or "root"]
-        visited: set[str] = set()
-        while (
-            pending
-            and len(visited) < settings.drive_max_folders
-            and len(entries) < settings.drive_max_files
-        ):
-            current = pending.pop(0)
-            if current in visited:
-                continue
-            visited.add(current)
-            for item in await self._children(current):
-                mime = str(item.get("mimeType") or "")
-                name = str(item.get("name") or "untitled")
-                if mime == FOLDER_MIME:
-                    pending.append(str(item["id"]))
-                    continue
-                if mime == "application/vnd.google-apps.shortcut":
-                    continue
-                export_mime, suffix = EXPORT_MIME.get(mime, ("", ""))
-                if not export_mime:
-                    suffix = PurePosixPath(name).suffix.lower()
-                    if suffix not in SUPPORTED_SUFFIXES:
-                        continue
-                    export_mime = ""
-                size = int(item.get("size") or 0)
-                if not export_mime and size > settings.max_upload_bytes:
-                    log.info("skipping %s: larger than the upload limit", name)
-                    continue
-                checksum = str(item.get("md5Checksum") or "export")
-                entries.append(
-                    RemoteEntry(
-                        external_id=str(item["id"]),
-                        filename=f"{name}{suffix}",
-                        content_type=mime if not export_mime else export_mime,
-                        version=f"{item.get('modifiedTime') or ''}:{checksum}",
-                        export_mime=export_mime,
-                    )
-                )
-        return entries
-
-    async def download(self, entry: RemoteEntry) -> bytes:
-        if entry.export_mime:
-            response = await self._get(
-                f"{FILES_URL}/{entry.external_id}/export",
-                {"mimeType": entry.export_mime},
-            )
-        else:
-            response = await self._get(f"{FILES_URL}/{entry.external_id}", {"alt": "media"})
-        if len(response.content) > settings.max_upload_bytes:
-            raise DriveError(f"{entry.filename} is larger than the upload limit.")
-        return response.content
-
-
-def content_hash(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-async def drive_client(db: AsyncSession, connector: Connector) -> DriveClient:
-    """Build the Drive client from the admin app settings and the connector token."""
-    app = await db.scalar(select(ConnectorApp).where(ConnectorApp.kind == connector.kind))
-    secret = decrypt_secret(app.client_secret_encrypted) if app else None
-    if app is None or not app.enabled or not app.client_id or not secret:
-        raise DriveError("Set the Google Drive app in Admin, then connect the account.")
-    token = decrypt_secret(connector.refresh_token_encrypted)
-    if not token:
-        raise DriveError("Connect the Drive account before you sync.")
-    return DriveClient(app.client_id, secret, token)
-
-
-async def delete_document(db: AsyncSession, document: Document) -> None:
-    """Remove a document, its chunks and its stored bytes."""
-    storage = Storage()
-    if document.s3_key:
-        try:
-            await storage.delete(document.s3_key)
-        except Exception:
-            log.warning("could not delete %s from storage", document.s3_key)
-    await db.execute(delete(Chunk).where(Chunk.document_id == document.id))
-    await db.delete(document)
+class ConnectorError(DomainError):
+    """A connector use case failed."""
 
 
 async def sync_connector(connector_id: uuid.UUID, actor_email: str = "") -> None:
@@ -304,7 +97,6 @@ async def sync_connector(connector_id: uuid.UUID, actor_email: str = "") -> None
                     if row.external_id
                 }
 
-                storage = Storage()
                 seen: set[str] = set()
                 changed = 0
                 skipped = 0
@@ -327,31 +119,26 @@ async def sync_connector(connector_id: uuid.UUID, actor_email: str = "") -> None
                             current.error = str(exc)[:1000]
                         continue
                     if current is None:
-                        current = Document(
+                        current = await store_document(
+                            db,
                             knowledge_base_id=connector.knowledge_base_id,
-                            connector_id=connector.id,
                             title=entry.filename,
                             filename=entry.filename,
                             content_type=entry.content_type,
-                            s3_key="",
+                            data=content,
                             source=connector.kind,
-                            external_id=entry.external_id,
+                            enqueue=False,
                         )
-                        db.add(current)
-                        await db.flush()
-                    current.title = entry.filename
-                    current.filename = entry.filename
-                    current.content_type = entry.content_type
-                    current.content_hash = content_hash(content)
-                    current.remote_version = entry.version
-                    current.size_bytes = len(content)
-                    current.s3_key = document_key(current.id, entry.filename)
-                    current.status = "pending"
-                    current.error = None
-                    await storage.put_bytes(
-                        current.s3_key, content, current.content_type
-                    )
-                    await db.commit()
+                        current.connector_id = connector.id
+                        current.external_id = entry.external_id
+                        current.remote_version = entry.version
+                        await db.commit()
+                    else:
+                        current.title = entry.filename
+                        current.filename = entry.filename
+                        current.content_type = entry.content_type
+                        current.remote_version = entry.version
+                        await write_document_file(db, current, content)
                     await enqueue_ingest(current.id)
                     changed += 1
         except Exception as exc:
@@ -443,7 +230,11 @@ async def _failed_counts(db: AsyncSession, connector_ids: list[uuid.UUID]) -> di
         .where(Document.connector_id.in_(connector_ids), Document.status == "failed")
         .group_by(Document.connector_id)
     )
-    return {connector_id: count for connector_id, count in rows.all()}
+    return {
+        connector_id: count
+        for connector_id, count in rows.all()
+        if connector_id is not None
+    }
 
 
 async def get_app(db: AsyncSession, kind: str = DRIVE) -> ConnectorApp | None:
@@ -453,7 +244,7 @@ async def get_app(db: AsyncSession, kind: str = DRIVE) -> ConnectorApp | None:
 async def connector_or_404(db: AsyncSession, connector_id: uuid.UUID) -> Connector:
     connector = await db.get(Connector, connector_id)
     if connector is None:
-        raise ConnectorError(404, "not_found", "Connector not found.")
+        raise ConnectorError("not_found", "Connector not found.")
     return connector
 
 
@@ -465,7 +256,7 @@ async def save_connector_app(
     db: AsyncSession, kind: str, body: ConnectorAppUpdate, actor_email: str
 ) -> ConnectorAppOut:
     if kind != DRIVE:
-        raise ConnectorError(404, "not_found", "Unknown connector kind.")
+        raise ConnectorError("not_found", "Unknown connector kind.")
     app = await get_app(db)
     if app is None:
         app = ConnectorApp(kind=DRIVE, scopes=DEFAULT_SCOPES)
@@ -503,7 +294,7 @@ async def create_connector(
 ) -> ConnectorOut:
     kb = await db.get(KnowledgeBase, body.knowledge_base_id)
     if kb is None:
-        raise ConnectorError(404, "not_found", "Knowledge base not found.")
+        raise ConnectorError("not_found", "Knowledge base not found.")
     connector = Connector(
         knowledge_base_id=kb.id,
         kind=body.kind,
@@ -568,7 +359,7 @@ async def delete_connector(
 
 async def reindex_connector(
     db: AsyncSession, connector_id: uuid.UUID, actor_email: str
-) -> ReindexOut:
+) -> int:
     """Re-parse every document that this connector copied, with the current parser."""
     connector = await connector_or_404(db, connector_id)
     documents = list(
@@ -583,7 +374,7 @@ async def reindex_connector(
         connector.name,
         f"{len(documents)} documents queued.",
     )
-    return ReindexOut(queued=await queue_reindex(db, documents))
+    return await queue_reindex(db, documents)
 
 
 async def start_sync(
@@ -591,7 +382,7 @@ async def start_sync(
 ) -> ConnectorOut:
     connector = await connector_or_404(db, connector_id)
     if not connector.refresh_token_encrypted:
-        raise ConnectorError(409, "not_connected", "Connect the Drive account before you sync.")
+        raise ConnectorError("not_connected", "Connect the Drive account before you sync.")
     await enqueue_sync(connector.id, actor_email)
     await record(db, actor_email, "connector.sync_started", connector.name)
     await db.commit()

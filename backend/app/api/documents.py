@@ -5,55 +5,37 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.errors import to_http
 from app.core.rbac import CurrentUser, DbSession
-from app.db.models import AgentKnowledgeBase, AgentVersion, Document
+from app.db.models import Document, User
 from app.schemas import DocumentPageOut, DocumentTextOut
 from app.services import office, pdf_preview
-from app.services.grants import resolve_all
+from app.services.documents import (
+    DocumentAccessError,
+    document_for_user,
+)
 from app.services.storage import Storage
 
 router = APIRouter(tags=["documents"])
 
 
-async def _allowed_knowledge_bases(db, user_id: uuid.UUID) -> set[uuid.UUID]:
-    grants = await resolve_all(db, user_id)
-    if not grants:
-        return set()
-    version_ids = (
-        await db.scalars(
-            select(AgentVersion.id).where(
-                AgentVersion.agent_id.in_(grants.keys()),
-                AgentVersion.published_at.is_not(None),
-            )
-        )
-    ).all()
-    if not version_ids:
-        return set()
-    rows = await db.scalars(
-        select(AgentKnowledgeBase.knowledge_base_id).where(
-            AgentKnowledgeBase.agent_version_id.in_(version_ids)
-        )
+def _document_error(exc: DocumentAccessError) -> HTTPException:
+    return to_http(
+        exc,
+        {"no_grant": status.HTTP_403_FORBIDDEN},
+        default=status.HTTP_404_NOT_FOUND,
     )
-    return set(rows.all())
 
 
-async def _document_for_user(db, user, document_id: uuid.UUID) -> Document:
-    """Load a document and check that this user may open it."""
-    document = await db.get(Document, document_id)
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "not_found", "message": "Document not found."},
-        )
-    allowed = await _allowed_knowledge_bases(db, user.id)
-    if user.role != "admin" and document.knowledge_base_id not in allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "no_grant", "message": "You cannot open this document."},
-        )
-    return document
+async def _document_for_user(
+    db: AsyncSession, user: User, document_id: uuid.UUID
+) -> Document:
+    try:
+        return await document_for_user(db, user, document_id)
+    except DocumentAccessError as exc:
+        raise _document_error(exc) from exc
 
 
 @router.get("/documents/{document_id}/page", response_model=DocumentPageOut)

@@ -4,31 +4,30 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.runner import AgentRunner, RunOutcome
-from app.core.run_config import base_config
-from app.core.tenant import scoped_session_factory
+from app.core.grants import EffectiveGrant
 from app.db.models import (
     Agent,
     AgentVersion,
     ApiKey,
     Conversation,
     Message,
-    Run,
     User,
 )
-from app.llm.gateway import LLMGateway
-from app.services import quota, usage
+from app.services import quota
 from app.services.agent_config import scopes_for
-from app.services.grants import EffectiveGrant
-from app.services.organization import organization_for
-from app.services.runs import step_recorder
+from app.services.agent_run import (
+    RunOutcome,
+    finish_run,
+    prepare_run,
+    start_run,
+    stream_run,
+)
 
 log = logging.getLogger(__name__)
 
@@ -105,9 +104,12 @@ async def stream_events(
     this generator. Internal chat passes a user and grant. The public API passes
     an API key and hides tool details from the stream.
     """
-    if user is None and api_key is None:
+    if user is not None:
+        tenant_id = user.tenant_id
+    elif api_key is not None:
+        tenant_id = api_key.tenant_id
+    else:
         raise ValueError("A chat run needs a user or an API key.")
-    tenant_id = user.tenant_id if user is not None else api_key.tenant_id
     if tenant_id is None:
         raise ValueError("A chat run needs a tenant.")
     user_id = user.id if user is not None else None
@@ -122,33 +124,20 @@ async def stream_events(
     user_message = Message(conversation_id=conversation.id, role="user", content=content)
     db.add(user_message)
 
-    run = Run(
-        conversation_id=conversation.id,
+    run_id = await start_run(
+        db,
+        agent_id=agent.id,
+        version=version,
         user_id=user_id,
         api_key_id=api_key_id,
-        agent_id=agent.id,
-        agent_version_id=version.id,
-        status="running",
-        config_snapshot={
-            **base_config(version),
+        conversation_id=conversation.id,
+        extra={
             "grant_ids": grant_ids,
             **({"channel": "public"} if public_view else {}),
         },
     )
-    db.add(run)
-    await db.commit()
-    await db.refresh(run)
-
     scopes = await scopes_for(db, version.id)
-    # The stream opens its own sessions, so they carry the tenant with them.
-    session_factory = scoped_session_factory(tenant_id)
-    organization = await organization_for(db)
-    runner = AgentRunner(
-        gateway=LLMGateway(db),
-        session_factory=session_factory,  # type: ignore[arg-type]
-        organization=organization,
-        on_step=step_recorder(session_factory, run.id),  # type: ignore[arg-type]
-    )
+    setup = await prepare_run(db, tenant_id)
     outcome = RunOutcome()
     saved = False
     assistant_id: uuid.UUID | None = None
@@ -158,14 +147,16 @@ async def stream_events(
         yield (
             "start",
             {
-                "run_id": str(run.id),
+                "run_id": str(run_id),
                 "message_id": str(user_message.id),
                 "conversation_id": str(conversation.id),
             },
         )
 
-        async for event in runner.stream(
-            run_id=run.id,
+        async for event in stream_run(
+            db=db,
+            setup=setup,
+            run_id=run_id,
             agent_id=agent.id,
             version=version,
             user_id=actor_id,
@@ -188,38 +179,27 @@ async def stream_events(
         yield "error", {"code": "run_failed", "message": "The run failed. Try again."}
     finally:
         # Persist the answer, the trace and the usage even if the client left.
-        async with session_factory() as session:
+        async with setup.session_factory() as session:
             assistant = Message(
                 conversation_id=conversation.id,
                 role="assistant",
                 content=outcome.text,
                 tool_calls=outcome.tool_calls,
                 citations=outcome.citations,
-                run_id=run.id,
+                run_id=run_id,
             )
             session.add(assistant)
             await session.flush()
             assistant_id = assistant.id
             saved = True
 
-            stored_run = await session.get(Run, run.id)
-            if stored_run is not None:
-                stored_run.status = "failed" if outcome.error else "succeeded"
-                stored_run.error = outcome.error
-                stored_run.prompt_tokens = outcome.prompt_tokens
-                stored_run.completion_tokens = outcome.completion_tokens
-                stored_run.embedding_tokens = outcome.embedding_tokens
-                stored_run.finished_at = datetime.now(UTC)
-
-            await usage.record(
+            await finish_run(
                 session,
+                run_id,
+                outcome,
+                agent_id=agent.id,
                 user_id=user_id,
                 api_key_id=api_key_id,
-                agent_id=agent.id,
-                run_id=run.id,
-                prompt_tokens=outcome.prompt_tokens,
-                completion_tokens=outcome.completion_tokens,
-                embedding_tokens=outcome.embedding_tokens,
             )
             await session.commit()
 
@@ -243,7 +223,7 @@ async def stream_events(
             yield (
                 "done",
                 {
-                    "run_id": str(run.id),
+                    "run_id": str(run_id),
                     "message_id": str(assistant_id) if assistant_id else None,
                     "conversation_id": str(conversation.id),
                 },

@@ -2,11 +2,8 @@
 const route = useRoute()
 const { user, tenant, isPlatformAdmin, logout } = useSession()
 
-// The health page belongs to the platform console, so only a platform admin
-// polls it. A tenant admin would get a refusal and a false alarm.
-const { down, degraded } = isPlatformAdmin.value
-  ? useHealthAlert()
-  : { down: ref<string[]>([]), degraded: ref(false) }
+// Tenant admins and platform admins both see the health badge and page.
+const { down, degraded } = useHealthAlert()
 
 const tenantLinks = [
   { label: 'Overview', to: '/admin', icon: 'i-lucide-layout-dashboard' },
@@ -20,6 +17,7 @@ const tenantLinks = [
   { label: 'Users', to: '/admin/users', icon: 'i-lucide-users' },
   { label: 'Organization', to: '/admin/organization', icon: 'i-lucide-building-2' },
   { label: 'Providers', to: '/admin/providers', icon: 'i-lucide-plug' },
+  { label: 'Health', to: '/admin/health', icon: 'i-lucide-heart-pulse' },
 ]
 
 const platformLinks = [

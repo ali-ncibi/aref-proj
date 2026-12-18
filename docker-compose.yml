@@ -21,13 +21,13 @@ services:
     # pg_textsearch must be preloaded, or CREATE EXTENSION fails.
     command: ["postgres", "-c", "shared_preload_libraries=pg_textsearch"]
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-aref}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aref}
-      POSTGRES_DB: ${POSTGRES_DB:-aref}
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aref} -d ${POSTGRES_DB:-aref}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?set POSTGRES_USER in .env} -d ${POSTGRES_DB:?set POSTGRES_DB in .env}"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -70,8 +70,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
-      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
 
   api:
     <<: *backend
@@ -84,8 +84,8 @@ services:
         condition: service_healthy
     environment:
       # The app role has no bypass, so row-level security applies to it.
-      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
-      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://s3:8333
     healthcheck:
@@ -110,8 +110,8 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
-      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:-aref}:${POSTGRES_PASSWORD:-aref}@postgres:5432/${POSTGRES_DB:-aref}
+      DATABASE_URL: postgresql+asyncpg://aref_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
+      DATABASE_URL_SYNC: postgresql+psycopg://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB in .env}
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://s3:8333
     stop_grace_period: 60s
@@ -144,8 +144,9 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
-      STREAM_TIMEOUT: ${STREAM_TIMEOUT:-600s}
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+      STREAM_TIMEOUT: ${STREAM_TIMEOUT:?set STREAM_TIMEOUT in .env}
+      UI_UPSTREAM: ui:80
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data

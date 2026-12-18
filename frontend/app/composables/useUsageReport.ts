@@ -34,12 +34,6 @@ export function useUsageReport(options: {
   const conversationTotal = ref(0)
   const startedTotal = ref(0)
 
-  const numberFormat = new Intl.NumberFormat()
-
-  function nf(value: number) {
-    return numberFormat.format(value)
-  }
-
   function isoDate(value: Date) {
     return value.toLocaleDateString('en-CA')
   }
@@ -67,9 +61,6 @@ export function useUsageReport(options: {
   const runs = computed(() => usage.value?.total_runs ?? 0)
   const tokens = computed(() => usage.value?.total_tokens ?? 0)
   const cost = computed(() => usage.value?.total_cost_usd ?? null)
-  const perChat = computed(() =>
-    startedTotal.value ? (runs.value / startedTotal.value).toFixed(1) : '—',
-  )
 
   const series = computed(() => {
     const counts = new Map(
@@ -111,12 +102,6 @@ export function useUsageReport(options: {
       cost: row.cost_usd === null || row.cost_usd === undefined ? null : Number(row.cost_usd),
     }))
   })
-
-  function money(value: number | null) {
-    if (value === null) return '—'
-    if (value > 0 && value < 0.01) return '<$0.01'
-    return `$${value.toFixed(2)}`
-  }
 
   async function load() {
     loading.value = true
@@ -163,26 +148,18 @@ export function useUsageReport(options: {
 
   return {
     loading,
-    agents,
     agentId,
     days,
-    includeEvaluations,
-    usage,
     conversations,
     conversationTotal,
     startedTotal,
-    since,
     rangeLabel,
     agentItems,
     runs,
     tokens,
     cost,
-    perChat,
     series,
     agentRows,
     userRows,
-    nf,
-    money,
-    load,
   }
 }

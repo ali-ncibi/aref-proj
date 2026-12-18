@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.prompt import organization_block
+from app.core.organization_text import organization_block
 from app.core.tenant import current_tenant
 from app.db.models import Tenant
 

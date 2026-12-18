@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useCitationMarkdown } from '~/composables/useCitationMarkdown'
 import type { Citation } from '~/composables/useChatStream'
+import { apiErrorMessage } from '~/utils/apiError'
 
 const props = defineProps<{
   role: 'user' | 'assistant'
@@ -18,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   preview: [citation: Citation]
   regenerate: []
+  feedbackSaved: [payload: { feedback: string; feedbackNote: string }]
 }>()
 
 const { rendered, citationNumber, citationAnchor } = useCitationMarkdown(
@@ -90,9 +92,13 @@ async function saveFeedback(value: 'up' | 'down' | 'none', successTitle?: string
     )
     feedback.value = saved.feedback
     feedbackNote.value = saved.feedback_note ?? ''
+    emit('feedbackSaved', {
+      feedback: feedback.value,
+      feedbackNote: feedbackNote.value,
+    })
     if (successTitle) toast.add({ title: successTitle, color: 'success' })
-  } catch {
-    toast.add({ title: 'Could not save the feedback', color: 'error' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not save the feedback'), color: 'error' })
   } finally {
     savingFeedback.value = false
   }

@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
+from app.core.tenant import SessionFactory
 from app.db.models import RunStep
 
 Step = dict[str, Any]
@@ -14,7 +13,7 @@ StepRecorder = Callable[[Step], Awaitable[None]]
 
 
 async def save_step(
-    session_factory: async_sessionmaker[AsyncSession],
+    session_factory: SessionFactory,
     run_id: Any,
     *,
     kind: str,
@@ -40,9 +39,7 @@ async def save_step(
         await db.commit()
 
 
-def step_recorder(
-    session_factory: async_sessionmaker[AsyncSession], run_id: Any
-) -> StepRecorder:
+def step_recorder(session_factory: SessionFactory, run_id: Any) -> StepRecorder:
     """Return a callback the agent runner calls for each step it produces."""
 
     async def record(step: Step) -> None:

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.http import httpx_client
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
 from app.llm.embeddings import EmbeddingResult, embed_texts
@@ -40,7 +42,7 @@ class LLMGateway:
     async def chat_model(
         self,
         model_name: str | None = None,
-        temperature: float = 0.2,
+        temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> ChatOpenAI:
         return await self.chat_model_for(
@@ -51,7 +53,7 @@ class LLMGateway:
         self,
         provider: ProviderConfig,
         model_name: str | None = None,
-        temperature: float = 0.2,
+        temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> ChatOpenAI:
         require_provider_configured(provider, "llm")
@@ -64,11 +66,12 @@ class LLMGateway:
         return ChatOpenAI(
             model=(model_name or provider.model).strip(),
             base_url=provider.base_url.strip(),
-            api_key=api_key,
-            temperature=temperature,
-            max_tokens=max_tokens or settings.max_output_tokens,
+            api_key=SecretStr(api_key),
+            temperature=settings.default_temperature if temperature is None else temperature,
+            max_completion_tokens=max_tokens or settings.max_output_tokens,
             timeout=settings.llm_timeout,
             max_retries=settings.llm_max_retries,
+            http_async_client=httpx_client(timeout=settings.llm_timeout),
             # Custom OpenAI-compatible servers get no usage chunk unless we ask.
             stream_usage=True,
         )

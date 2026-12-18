@@ -4,16 +4,9 @@ from __future__ import annotations
 
 from app.agents.language import detect_language, language_rule
 from app.agents.prompts import SYSTEM_DEFAULT
+from app.core.organization_text import organization_block
 
-
-def organization_block(name: str, description: str) -> str:
-    """The organization profile that every agent reads."""
-    lines: list[str] = []
-    if name.strip():
-        lines.append(f"Organization: {name.strip()}")
-    if description.strip():
-        lines.append(f"Organization description: {description.strip()}")
-    return "\n".join(lines)
+__all__ = ["organization_block", "prompt_for"]
 
 
 def prompt_for(prompt: str | None, question: str, organization: str = "") -> str:

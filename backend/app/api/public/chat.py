@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from app.core import public_access
 from app.core.public_auth import PublicKey
 from app.core.rbac import DbSession
 from app.db.models import Agent, AgentVersion, Conversation, Message
@@ -28,8 +29,16 @@ from app.schemas import (
     PublicMessage,
     PublicQuota,
 )
-from app.services import public_access, quota
+from app.services import quota
 from app.services.chat import SSE_HEADERS, public_citation, stream_events, stream_reply
+from app.services.conversations import (
+    ConversationError,
+    MessageNotFoundError,
+    NotAnswerError,
+    create_public_conversation,
+    get_visitor_conversation,
+)
+from app.services.conversations import set_message_feedback as save_message_feedback
 from app.services.quota import QuotaError
 
 router = APIRouter(prefix="/public/v1", tags=["public"])
@@ -62,20 +71,12 @@ async def _published_agent(db, key) -> tuple[Agent, AgentVersion]:
 async def _visitor_conversation(
     db, conversation_id: uuid.UUID, key, headers: dict[str, str] | None = None
 ) -> Conversation:
-    conversation = await db.get(Conversation, conversation_id)
-    if (
-        conversation is None
-        or conversation.api_key_id != key.id
-        or conversation.agent_id != key.agent_id
-        or conversation.user_id is not None
-    ):
+    try:
+        return await get_visitor_conversation(db, conversation_id, key)
+    except ConversationError as exc:
         raise _error(
-            status.HTTP_404_NOT_FOUND,
-            "conversation_not_found",
-            "Conversation not found.",
-            headers=headers,
-        )
-    return conversation
+            status.HTTP_404_NOT_FOUND, exc.code, exc.message, headers=headers
+        ) from exc
 
 
 @router.get("/agent", response_model=PublicAgentOut)
@@ -178,17 +179,9 @@ async def public_chat(
     await quota.reserve_public_message(key.tenant_id, key.id, agent.id)
     try:
         if conversation is None:
-            first_line = next((line.strip() for line in text.splitlines() if line.strip()), text)
-            conversation = Conversation(
-                agent_id=agent.id,
-                agent_version_id=version.id,
-                user_id=None,
-                api_key_id=key.id,
-                title=first_line[:100] or "Public chat",
+            conversation = await create_public_conversation(
+                db, key=key, agent=agent, version_id=version.id, text=text
             )
-            db.add(conversation)
-            await db.commit()
-            await db.refresh(conversation)
     except Exception:
         await quota.release_public_message(key.tenant_id, key.id, agent.id)
         raise
@@ -277,21 +270,22 @@ async def public_message_feedback(
     """Save a visitor's mark on an answer from the public chat."""
     await _published_agent(db, key)
     conversation = await _visitor_conversation(db, conversation_id, key)
-    message = await db.get(Message, message_id)
-    if message is None or message.conversation_id != conversation.id:
-        raise _error(status.HTTP_404_NOT_FOUND, "message_not_found", "Message not found.")
-    if message.role != "assistant":
-        raise _error(status.HTTP_400_BAD_REQUEST, "not_answer", "Only answers can get feedback.")
-    if body.feedback == "none":
-        message.feedback = ""
-        message.feedback_note = ""
-        message.feedback_at = None
-    else:
-        message.feedback = body.feedback
-        # The note only explains a bad answer.
-        message.feedback_note = body.note.strip() if body.feedback == "down" else ""
-        message.feedback_at = datetime.now(UTC)
-    await db.commit()
+    try:
+        message = await save_message_feedback(
+            db,
+            conversation=conversation,
+            message_id=message_id,
+            feedback=body.feedback,
+            note=body.note,
+        )
+    except MessageNotFoundError as exc:
+        raise _error(
+            status.HTTP_404_NOT_FOUND, "message_not_found", "Message not found."
+        ) from exc
+    except NotAnswerError as exc:
+        raise _error(
+            status.HTTP_400_BAD_REQUEST, "not_answer", "Only answers can get feedback."
+        ) from exc
     return PublicFeedbackOut(
         feedback=message.feedback,
         feedback_note=message.feedback_note,

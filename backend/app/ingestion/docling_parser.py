@@ -24,16 +24,23 @@ WINDOW_PAGES = max(1, settings.docling_page_window)
 
 
 def _build_converter() -> Any:
-    from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
+    from docling.datamodel.accelerator_options import (
+        AcceleratorDevice,
+        AcceleratorOptions,
+    )
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions, TableFormerMode
+    from docling.datamodel.pipeline_options import (
+        PdfPipelineOptions,
+        TableFormerMode,
+        TableStructureOptions,
+    )
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
     options = PdfPipelineOptions()
     # OCR runs only on pages without a text layer (OcrMode.DEFAULT).
     options.do_ocr = True
     options.do_table_structure = True
-    options.table_structure_options.mode = TableFormerMode.FAST
+    options.table_structure_options = TableStructureOptions(mode=TableFormerMode.FAST)
     options.accelerator_options = AcceleratorOptions(
         num_threads=settings.docling_threads,
         device=AcceleratorDevice.CPU,
@@ -91,7 +98,7 @@ def parse_pdf(
     caller can show which pages the worker is on now.
     """
     from docling.datamodel.base_models import ConversionStatus
-    from docling.datamodel.document import DocumentStream
+    from docling_core.types.io import DocumentStream
 
     global _converter
     with _lock:

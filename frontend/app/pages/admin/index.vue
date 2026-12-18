@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatDate, formatMoney, formatNumber } from '~/utils/format'
+
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const includeEvaluations = ref(false)
@@ -18,8 +20,6 @@ const {
   series,
   agentRows,
   userRows,
-  nf,
-  money,
 } = useUsageReport({ includeEvaluations, conversationLimit: 5 })
 
 const tokensNote = computed(() =>
@@ -30,8 +30,8 @@ const tokensNote = computed(() =>
 
 const maxAgentRuns = computed(() => Math.max(1, ...agentRows.value.map((row) => row.runs)))
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleString(undefined, {
+function formatShortDate(value: string) {
+  return formatDate(value, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -112,7 +112,7 @@ function formatDate(value: string) {
                     {{ item.title || 'Untitled conversation' }}
                   </p>
                   <p class="truncate text-xs text-muted">
-                    {{ item.agent_name }} · {{ formatDate(item.updated_at) }}
+                    {{ item.agent_name }} · {{ formatShortDate(item.updated_at) }}
                   </p>
                 </div>
               </div>
@@ -139,7 +139,7 @@ function formatDate(value: string) {
                   <div class="min-w-0">
                     <p class="truncate text-xs text-muted">{{ row.name }}</p>
                     <p class="truncate text-[11px] text-muted">
-                      {{ nf(row.tokens) }} tokens · {{ money(row.cost) }}
+                      {{ formatNumber(row.tokens) }} tokens · {{ formatMoney(row.cost) }}
                     </p>
                   </div>
                   <div class="flex items-center gap-2">
@@ -149,7 +149,7 @@ function formatDate(value: string) {
                         :style="{ width: `${(row.runs / maxAgentRuns) * 100}%` }"
                       />
                     </div>
-                    <span class="w-10 text-end text-xs text-muted">{{ nf(row.runs) }}</span>
+                    <span class="w-10 text-end text-xs text-muted">{{ formatNumber(row.runs) }}</span>
                   </div>
                 </div>
               </div>

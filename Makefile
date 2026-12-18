@@ -7,4 +7,12 @@ run:
 run-dev:
 	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
-.PHONY: run run-dev
+# Run the usual checks: backend lint and tests, schema drift, frontend types.
+# The migration container starts PostgreSQL when it is not running.
+check:
+	cd backend && uv run ruff check app tests
+	cd backend && uv run python -m pytest -q
+	cd frontend && pnpm typecheck
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm migrate sh -c "alembic upgrade head && alembic check"
+
+.PHONY: run run-dev check

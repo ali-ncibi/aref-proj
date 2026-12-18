@@ -33,6 +33,7 @@ dependencies = [
     # The source preview renders one PDF page to an image in the API.
     "pypdfium2>=5.15",
     "pillow>=11",
+    "docling>=2.151.1",
 ]
 
 [project.optional-dependencies]
@@ -44,12 +45,6 @@ worker = [
     "torch",
     "torchvision",
 ]
-dev = [
-    "pytest>=9",
-    "pytest-asyncio>=1.3",
-    "ruff>=0.14",
-]
-
 [dependency-groups]
 dev = [
     "pytest>=9",

@@ -4,7 +4,6 @@ import logging
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
 from typing import Any
 
 from langchain_core.messages import (
@@ -15,13 +14,14 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langgraph.errors import GraphRecursionError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agents.citations import pick_citations
 from app.agents.graph import get_graph, recursion_limit_for
 from app.agents.prompt import prompt_for
 from app.agents.registry import build_tools
 from app.agents.tools.base import ToolContext
+from app.core.run_types import RunOutcome
+from app.core.tenant import SessionFactory
 from app.db.models import AgentVersion
 from app.llm.errors import ProviderNotConfigured, RerankError
 from app.llm.gateway import LLMGateway
@@ -29,21 +29,6 @@ from app.llm.gateway import LLMGateway
 log = logging.getLogger(__name__)
 
 StepCallback = Callable[[dict[str, Any]], Awaitable[None]]
-
-
-@dataclass
-class RunOutcome:
-    text: str = ""
-    citations: list[dict[str, Any]] = field(default_factory=list)
-    # Every document that the tools returned to the model.
-    retrieved_documents: list[str] = field(default_factory=list)
-    tool_calls: list[dict[str, Any]] = field(default_factory=list)
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
-    embedding_tokens: int = 0
-    error: str | None = None
-    error_code: str = "run_failed"
-    truncated: bool = False
 
 
 def _text_of(content: Any) -> str:
@@ -84,7 +69,7 @@ class AgentRunner:
         self,
         *,
         gateway: LLMGateway,
-        session_factory: async_sessionmaker[AsyncSession],
+        session_factory: SessionFactory,
         organization: str,
         on_step: StepCallback | None = None,
     ) -> None:
@@ -226,7 +211,7 @@ class AgentRunner:
                         elif node == "tools" and isinstance(message, ToolMessage):
                             latency = int((time.monotonic() - step_started) * 1000)
                             step_started = time.monotonic()
-                            failed = message.content.startswith("Tool error:")
+                            failed = _text_of(message.content).startswith("Tool error:")
                             yield {
                                 "event": "tool_end",
                                 "data": {

@@ -1,6 +1,11 @@
 # Development overrides: bind-mount backend and frontend sources so edits
 # reload without rebuilding. Use with `make run-dev`.
 services:
+  migrate:
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
+
   api:
     command:
       [
@@ -17,6 +22,7 @@ services:
       ]
     volumes:
       - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
 
   worker:
     command: ["arq", "--watch", "/app/app", "app.workers.main.WorkerSettings"]
@@ -34,10 +40,8 @@ services:
       - ui_pnpm_store:/pnpm/store
 
   proxy:
-    volumes:
-      - ./deploy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
-      - caddydata:/data
-      - caddyconfig:/config
+    environment:
+      UI_UPSTREAM: ui:3000
 
 volumes:
   ui_node_modules:

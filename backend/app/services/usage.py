@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.run_config import EVALUATION_FIELD, EVALUATION_VALUE
+from app.core.config import settings
+from app.core.run_config import EVALUATION_FIELD
+from app.core.tenant import reset_scope, set_tenant, tenant_ids
 from app.db.models import ProviderConfig, Run, UsageEvent, User
+from app.db.session import get_sessionmaker
+from app.services.quota import public_token_key, token_key
 
 # (input price, output price) per 1M tokens, or None when the LLM row has no prices.
 LLMPrices = tuple[float, float] | None
@@ -43,9 +48,9 @@ async def record(
     await db.flush()
 
 
-_EVALUATION_FREE = (
-    func.coalesce(Run.config_snapshot[EVALUATION_FIELD].astext, "") != EVALUATION_VALUE
-)
+_EVALUATION_FREE = func.coalesce(
+    Run.config_snapshot[EVALUATION_FIELD].as_boolean(), False
+).is_not(True)
 
 
 def _filtered(
@@ -77,8 +82,10 @@ async def _prices(db: AsyncSession) -> Prices:
         )
     ).first()
     llm = None
-    if llm_row is not None and llm_row[0] is not None and llm_row[1] is not None:
-        llm = (float(llm_row[0]), float(llm_row[1]))
+    if llm_row is not None:
+        input_price, output_price = llm_row[0], llm_row[1]
+        if input_price is not None and output_price is not None:
+            llm = (float(input_price), float(output_price))
 
     embedding_row = (
         await db.execute(
@@ -88,8 +95,10 @@ async def _prices(db: AsyncSession) -> Prices:
         )
     ).first()
     embedding = None
-    if embedding_row is not None and embedding_row[0] is not None:
-        embedding = float(embedding_row[0])
+    if embedding_row is not None:
+        price = embedding_row[0]
+        if price is not None:
+            embedding = float(price)
     return llm, embedding
 
 
@@ -240,3 +249,59 @@ async def summary(
         "by_agent": by_agent,
         "by_user": by_user,
     }
+
+
+async def refresh_redis_counters(redis: Any) -> int:
+    """Refill the Redis token counters from Postgres. Postgres stays the truth."""
+    start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    refreshed = 0
+    async with get_sessionmaker()() as db:
+        try:
+            # One pass per tenant: the roll-up query sees only that tenant.
+            for tenant in await tenant_ids(db):
+                await set_tenant(db, tenant)
+                rows = (
+                    await db.execute(
+                        select(
+                            UsageEvent.user_id,
+                            UsageEvent.agent_id,
+                            func.coalesce(func.sum(UsageEvent.total_tokens), 0),
+                        )
+                        .where(UsageEvent.created_at >= start)
+                        .group_by(UsageEvent.user_id, UsageEvent.agent_id)
+                    )
+                ).all()
+                for user_id, agent_id, total in rows:
+                    if user_id is None or agent_id is None:
+                        continue
+                    key = token_key(user_id, agent_id)
+                    await redis.set(
+                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
+                    )
+                    refreshed += 1
+                public_rows = (
+                    await db.execute(
+                        select(
+                            UsageEvent.api_key_id,
+                            UsageEvent.agent_id,
+                            func.coalesce(func.sum(UsageEvent.total_tokens), 0),
+                        )
+                        .where(
+                            UsageEvent.created_at >= start,
+                            UsageEvent.api_key_id.is_not(None),
+                            UsageEvent.agent_id.is_not(None),
+                        )
+                        .group_by(UsageEvent.api_key_id, UsageEvent.agent_id)
+                    )
+                ).all()
+                for key_id, agent_id, total in public_rows:
+                    if key_id is None or agent_id is None:
+                        continue
+                    key = public_token_key(tenant, key_id, agent_id)
+                    await redis.set(
+                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
+                    )
+                    refreshed += 1
+        finally:
+            await reset_scope(db)
+    return refreshed

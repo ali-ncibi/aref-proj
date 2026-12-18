@@ -8,9 +8,30 @@ export function useIngestionStatus() {
   const documents = ref<DocumentOut[]>([])
   const loading = ref(false)
   let timer: ReturnType<typeof setTimeout> | null = null
-  let stopped = false
+  let started = false
+  let stopped = true
 
   const pending = computed(() => documents.value.some((doc) => doc.status === 'pending'))
+
+  function clearTimer() {
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+
+  function schedule() {
+    clearTimer()
+    if (stopped || !started || !pending.value) return
+    timer = setTimeout(async () => {
+      timer = null
+      if (stopped) return
+      try {
+        await refresh()
+      } catch {
+        // Keep the last list and retry on the next tick.
+        if (!stopped) schedule()
+      }
+    }, pollMs)
+  }
 
   async function refresh() {
     loading.value = true
@@ -18,28 +39,22 @@ export function useIngestionStatus() {
       documents.value = await api<DocumentOut[]>('/admin/documents')
     } finally {
       loading.value = false
+      if (!stopped) schedule()
     }
-  }
-
-  function schedule() {
-    if (timer) clearTimeout(timer)
-    if (stopped) return
-    timer = setTimeout(async () => {
-      if (pending.value) await refresh()
-      schedule()
-    }, pollMs)
   }
 
   function start() {
     stopped = false
-    void refresh()
-    schedule()
+    started = true
+    void refresh().catch(() => {
+      // The page stays usable with an empty list and retries later.
+    })
   }
 
   function stop() {
+    started = false
     stopped = true
-    if (timer) clearTimeout(timer)
-    timer = null
+    clearTimer()
   }
 
   return { documents, pending, loading, refresh, start, stop }

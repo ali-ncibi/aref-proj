@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import Any
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
@@ -77,3 +78,19 @@ async def enqueue_sync(connector_id: uuid.UUID, actor_email: str = "") -> None:
         await pool.enqueue_job("sync_connector", str(connector_id), actor_email)
     except Exception as exc:
         log.error("could not enqueue connector sync for %s: %s", connector_id, exc)
+
+
+async def release_stuck_jobs(redis: Any) -> int:
+    """Clear started markers that dead workers left on queued jobs.
+
+    ARQ skips a job while its ``in-progress`` key exists, and a worker that dies
+    mid-job never removes it. Only jobs still in the queue are touched.
+    """
+    if not redis:
+        return 0
+    job_ids = await redis.zrange("arq:queue", 0, -1)
+    released = 0
+    for raw in job_ids:
+        job_id = raw.decode() if isinstance(raw, bytes) else str(raw)
+        released += int(await redis.delete(f"arq:in-progress:{job_id}"))
+    return released

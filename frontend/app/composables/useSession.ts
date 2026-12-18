@@ -1,56 +1,49 @@
 import type { components } from '~/types/api'
 
-export interface SessionTenant {
-  id: string
-  slug: string
-  name: string
-}
-
-// The tenant and the platform flag come with /me. They are declared here as
-// well, so the page compiles before the generated API types catch up.
-type Me = components['schemas']['MeOut'] & {
-  tenant?: SessionTenant | null
-  is_platform_admin?: boolean
-}
+type Me = components['schemas']['MeOut']
 
 export function useSession() {
   const api = useApi()
-  const me = useState<Me | null>('session-me', () => null)
-  const loaded = useState<boolean>('session-loaded', () => false)
+  const { me, loaded, issue, clearSession } = useAuthState()
 
   const user = computed(() => me.value?.user ?? null)
   const grants = computed(() => me.value?.grants ?? [])
   const isAdmin = computed(() => user.value?.role === 'admin')
-  const tenant = computed<SessionTenant | null>(() => me.value?.tenant ?? null)
+  const tenant = computed(() => me.value?.tenant ?? null)
   const isPlatformAdmin = computed(() => me.value?.is_platform_admin === true)
 
   async function ensureLoaded(force = false) {
     if (loaded.value && !force) return me.value
+    issue.value = ''
     try {
       me.value = await api<Me>('/me')
+      loaded.value = true
     } catch {
-      me.value = null
+      // A 401 is already handled by useApi. Any other failure is transient:
+      // keep a cached user and do not sign the browser out.
+      if (issue.value !== ('unauthorized' as AuthIssue)) issue.value = 'transient'
+      if (!me.value) loaded.value = false
     }
-    loaded.value = true
     return me.value
   }
 
   async function login(email: string, password: string) {
-    me.value = await api<Me>('/auth/login', {
+    const result = await api<Me>('/auth/login', {
       method: 'POST',
       body: { email, password },
     })
+    me.value = result
     loaded.value = true
-    return me.value
+    issue.value = ''
+    return result
   }
 
   async function logout() {
     try {
       await api('/auth/logout', { method: 'POST' })
     } finally {
-      me.value = null
-      loaded.value = false
-      clearSessionHint()
+      clearSession()
+      issue.value = ''
       await navigateTo('/login')
     }
   }
@@ -63,6 +56,7 @@ export function useSession() {
     isAdmin,
     isPlatformAdmin,
     loaded,
+    authIssue: issue,
     ensureLoaded,
     login,
     logout,

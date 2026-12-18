@@ -9,9 +9,7 @@ from docx import Document as DocxDocument
 from pypdf import PdfReader
 
 from app.core.config import settings
-
-TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json", ".log", ".yaml", ".yml"}
-HTML_SUFFIXES = {".html", ".htm"}
+from app.ingestion.formats import HTML_SUFFIXES, TEXT_SUFFIXES, is_pdf
 
 
 class UnsupportedFile(Exception):
@@ -37,7 +35,7 @@ def parse(
     """
     suffix = Path(filename).suffix.lower()
 
-    if suffix == ".pdf":
+    if is_pdf(filename):
         if settings.ingest_parser.strip().lower() == "docling":
             from app.ingestion import docling_parser
 

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import uuid
 
 import boto3
 from botocore.config import Config
+from botocore.response import StreamingBody
 
 from app.core.config import settings
 from app.core.tenant import current_tenant
@@ -67,7 +67,7 @@ class Storage:
 
         return await asyncio.to_thread(_run)
 
-    def stream(self, key: str) -> tuple[object, int]:
+    def stream(self, key: str) -> tuple[StreamingBody, int]:
         """Return the S3 body and size. Used by the authenticated file endpoint."""
         obj = self._client.get_object(Bucket=self.bucket, Key=key)
         return obj["Body"], int(obj.get("ContentLength") or 0)
@@ -84,11 +84,3 @@ def document_key(document_id: uuid.UUID, filename: str) -> str:
         raise RuntimeError("A document key needs the tenant of the current request.")
     safe = filename.replace("/", "_").replace("\\", "_")[:200]
     return f"tenants/{tenant_id}/documents/{document_id}/{safe}"
-
-
-def new_document_id() -> uuid.UUID:
-    return uuid.uuid4()
-
-
-def as_bytes(data: str) -> io.BytesIO:
-    return io.BytesIO(data.encode("utf-8"))

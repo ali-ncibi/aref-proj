@@ -1,23 +1,22 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import DomainError
+from app.core.grants import EffectiveGrant, granted_agents
 from app.core.redis import get_redis
 from app.core.tenant import current_tenant
-from app.db.models import UsageEvent
+from app.db.models import Agent, UsageEvent
 from app.services import tenant_limits
-from app.services.grants import EffectiveGrant
 
 
-class QuotaError(Exception):
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
+class QuotaError(DomainError):
+    """A quota or usage limit blocks the request."""
 
 
 def _scope() -> str:
@@ -81,6 +80,36 @@ async def tokens_used_this_month(db: AsyncSession, user_id: uuid.UUID, agent_id:
         )
     )
     return int(total or 0)
+
+
+@dataclass(frozen=True)
+class GrantedAgentUsage:
+    """One granted agent with the usage counters the chat shell shows."""
+
+    agent: Agent
+    grant: EffectiveGrant
+    messages_used_today: int = 0
+    tokens_used_this_month: int = 0
+
+
+async def granted_agents_with_usage(
+    db: AsyncSession, user_id: uuid.UUID
+) -> list[GrantedAgentUsage]:
+    """List a user's agent grants and load only the counters with a limit."""
+    out: list[GrantedAgentUsage] = []
+    for agent, grant in await granted_agents(db, user_id):
+        messages = (
+            await messages_used_today(db, user_id, agent.id)
+            if grant.daily_message_limit is not None
+            else 0
+        )
+        tokens = (
+            await tokens_used_this_month(db, user_id, agent.id)
+            if grant.monthly_token_limit is not None
+            else 0
+        )
+        out.append(GrantedAgentUsage(agent, grant, messages, tokens))
+    return out
 
 
 async def precheck(db: AsyncSession, user_id: uuid.UUID, grant: EffectiveGrant) -> None:

@@ -8,4 +8,3 @@
 .git
 .env
 *.log
-backend/openapi.json

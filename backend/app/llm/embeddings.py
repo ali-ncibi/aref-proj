@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
 from app.llm.errors import ProviderNotConfigured
-from app.llm.vendors import require_provider_configured
+from app.llm.vendors import ProviderSnapshot, require_provider_configured
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ def _estimate_tokens(texts: list[str]) -> int:
     return sum(max(1, len(text) // 4) for text in texts)
 
 
-def _embedding_model(provider: ProviderConfig) -> OpenAIEmbeddings:
+def _embedding_model(provider: ProviderConfig | ProviderSnapshot) -> OpenAIEmbeddings:
     require_provider_configured(provider, "embedding")
     api_key = decrypt_secret(provider.api_key_encrypted)
     if not api_key:
@@ -53,7 +53,9 @@ def _embedding_model(provider: ProviderConfig) -> OpenAIEmbeddings:
     )
 
 
-async def embed_texts(provider: ProviderConfig, texts: list[str]) -> EmbeddingResult:
+async def embed_texts(
+    provider: ProviderConfig | ProviderSnapshot, texts: list[str]
+) -> EmbeddingResult:
     """Embed texts through the configured vendor and estimate token usage."""
     require_provider_configured(provider, "embedding")
     if not texts:

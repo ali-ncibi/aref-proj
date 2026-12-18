@@ -1,19 +1,9 @@
 <script setup lang="ts">
+import { formatMoney as money, formatNumber as nf } from '~/utils/format'
+
 defineProps<{
   rows: { email: string; runs: number; tokens: number; cost: number | null }[]
 }>()
-
-const numberFormat = new Intl.NumberFormat()
-
-function nf(value: number) {
-  return numberFormat.format(value)
-}
-
-function money(value: number | null) {
-  if (value === null) return '—'
-  if (value > 0 && value < 0.01) return '<$0.01'
-  return `$${value.toFixed(2)}`
-}
 </script>
 
 <template>

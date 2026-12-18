@@ -646,29 +646,6 @@ class PlaygroundRequest(BaseModel):
     message: str
 
 
-class RunStepOut(ORMModel):
-    kind: str
-    name: str
-    input: dict[str, Any]
-    output: str
-    latency_ms: int
-    tokens: int
-    created_at: datetime
-
-
-class RunOut(ORMModel):
-    id: uuid.UUID
-    status: str
-    error: str | None = None
-    prompt_tokens: int
-    completion_tokens: int
-    embedding_tokens: int = 0
-    latency_ms: int
-    started_at: datetime
-    finished_at: datetime | None = None
-    steps: list[RunStepOut] = Field(default_factory=list)
-
-
 class PageHighlight(BaseModel):
     """One marked part of a page, in page points with the origin at the top left."""
 
@@ -709,12 +686,6 @@ class DocumentTextOut(BaseModel):
     filename: str = ""
     kind: str
     text: str
-
-
-class PlaygroundResult(BaseModel):
-    answer: str
-    citations: list[Citation]
-    run: RunOut
 
 
 # --- chat -----------------------------------------------------------------
@@ -826,14 +797,6 @@ class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
-class QuotaOut(BaseModel):
-    messages_used_today: int | None = None
-    messages_limit: int | None = None
-    tokens_used_this_month: int | None = None
-    tokens_limit: int | None = None
-    expires_at: datetime | None = None
-
-
 # --- ops ------------------------------------------------------------------
 
 
@@ -861,16 +824,5 @@ class UsageSummary(BaseModel):
     by_agent: list[dict[str, Any]] = Field(default_factory=list)
     by_user: list[dict[str, Any]] = Field(default_factory=list)
 
-
-class HealthCheck(BaseModel):
-    name: str
-    ok: bool
-    detail: str = ""
-    latency_ms: int | None = None
-
-
-class AdminHealthOut(BaseModel):
-    status: Literal["ok", "degraded"]
-    checks: list[HealthCheck]
 
 

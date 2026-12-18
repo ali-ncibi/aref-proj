@@ -16,9 +16,8 @@ class Settings(BaseSettings):
         env_file=("../.env", ".env"), extra="ignore", case_sensitive=False
     )
 
-    app_env: str = "dev"
     app_version: str = "0.1.0"
-    public_url: str = "http://localhost:8080"
+    public_url: str = "http://localhost"
 
     # Secrets
     secret_key: str = "dev-secret-change-me"
@@ -29,7 +28,6 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://aref_app:aref@localhost:5432/aref"
     # Migrations and backfills need the owner.
     database_url_sync: str = "postgresql+psycopg://aref:aref@localhost:5432/aref"
-    app_db_password: str = "aref"
     redis_url: str = "redis://localhost:6379/0"
 
     s3_endpoint: str = "http://localhost:8333"
@@ -51,7 +49,7 @@ class Settings(BaseSettings):
     # Easy demo admin in the default organization. Set an email or password to
     # empty to skip this seed.
     default_admin_email: str = "admin@default.com"
-    default_admin_password: str = "admin1234"
+    default_admin_password: str = ""
     default_admin_name: str = "Default admin"
 
     # Sign-in through an identity provider is set per tenant; this only holds
@@ -147,10 +145,6 @@ class Settings(BaseSettings):
     # HTTP client
     outbound_proxy: str = ""
     ca_bundle: str = ""
-
-    @property
-    def is_dev(self) -> bool:
-        return self.app_env != "production"
 
 
 @lru_cache

@@ -72,6 +72,12 @@ class TenantCreate(BaseModel):
     slug: str
     description: str = Field(default="", max_length=4000)
     domains: list[str] = Field(default_factory=list)
+    # Optional first admin, created in the same transaction as the tenant.
+    admin_email: EmailStr | None = None
+    admin_password: str | None = None
+    admin_name: str = ""
+    oidc: TenantOidcUpdate | None = None
+    oidc_client_secret: str | None = None
 
 
 class TenantUpdate(BaseModel):

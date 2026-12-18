@@ -28,7 +28,7 @@ RUN uv sync --frozen --no-dev --extra worker
 # Bake the layout, table and OCR models into the image, so a sync never
 # downloads them. Keep the Hugging Face cache read-only at runtime.
 # Hugging Face sometimes drops the connection; retry the download twice.
-RUN docling-tools models download || sleep 5 && docling-tools models download
+RUN docling-tools models download || (sleep 5 && docling-tools models download)
 ENV DOCLING_ARTIFACTS_PATH=/root/.cache/docling/models \
     HF_HUB_OFFLINE=1
 

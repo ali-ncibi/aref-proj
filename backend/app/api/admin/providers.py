@@ -2,24 +2,26 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException
 
+from app.api.errors import to_http
 from app.core.rbac import AdminUser, DbSession
-from app.core.security import encrypt_secret
 from app.db.models import ProviderConfig
 from app.llm.vendors import (
     KIND_LABELS,
     PROVIDER_KINDS,
-    find_vendor,
     missing_labels,
     vendor_specs,
 )
 from app.schemas import ProviderKindOut, ProviderOut, ProviderUpdate, ProviderVendorOut
 from app.services.providers import (
-    clear_provider_values,
+    ProviderError,
+    clear_provider,
     ensure_provider_rows,
+    get_provider,
 )
 from app.services.providers import test_provider as probe_provider
+from app.services.providers import update_provider as save_provider
 
 router = APIRouter()
 
@@ -42,21 +44,8 @@ def _out(provider: ProviderConfig) -> ProviderOut:
     )
 
 
-async def _provider_or_404(db, provider_id: uuid.UUID) -> ProviderConfig:
-    provider = await db.get(ProviderConfig, provider_id)
-    if provider is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "not_found", "message": "Provider not found."},
-        )
-    return provider
-
-
-def _bad(code: str, message: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail={"code": code, "message": message},
-    )
+def _http_error(exc: ProviderError) -> HTTPException:
+    return to_http(exc, {"not_found": 404})
 
 
 @router.get("/providers", response_model=list[ProviderOut])
@@ -90,49 +79,23 @@ async def list_provider_vendors(admin: AdminUser) -> list[ProviderKindOut]:
 async def update_provider(
     provider_id: uuid.UUID, body: ProviderUpdate, admin: AdminUser, db: DbSession
 ) -> ProviderOut:
-    provider = await _provider_or_404(db, provider_id)
-    if body.vendor is not None:
-        vendor = body.vendor.strip()
-        if find_vendor(provider.kind, vendor) is None:
-            raise _bad("invalid_vendor", "Choose a vendor from the list for this provider.")
-        provider.vendor = vendor
-    if body.base_url is not None:
-        provider.base_url = body.base_url.strip()
-    if body.model is not None:
-        provider.model = body.model.strip()
-    if body.api_key is not None:
-        key = body.api_key.strip()
-        provider.api_key_encrypted = encrypt_secret(key) if key else None
-    if "embedding_dim" in body.model_fields_set:
-        provider.embedding_dim = body.embedding_dim
-    # An explicit null clears the price, so check which fields the request sent.
-    if "input_price" in body.model_fields_set:
-        provider.input_price = body.input_price
-    if "output_price" in body.model_fields_set:
-        provider.output_price = body.output_price
-    if body.extra is not None:
-        provider.extra = body.extra if provider.kind == "reranker" else {}
-
-    problems = missing_labels(provider)
-    if problems:
-        await db.rollback()
-        raise _bad(
-            "provider_incomplete",
-            "Fill all required fields: " + ", ".join(problems) + ".",
+    try:
+        provider = await save_provider(
+            db, provider_id, body.model_dump(exclude_unset=True)
         )
-    await db.commit()
-    await db.refresh(provider)
+    except ProviderError as exc:
+        raise _http_error(exc) from exc
     return _out(provider)
 
 
 @router.post("/providers/{provider_id}/clear", response_model=ProviderOut)
-async def clear_provider(
+async def clear_provider_route(
     provider_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> ProviderOut:
-    provider = await _provider_or_404(db, provider_id)
-    clear_provider_values(provider)
-    await db.commit()
-    await db.refresh(provider)
+    try:
+        provider = await clear_provider(db, provider_id)
+    except ProviderError as exc:
+        raise _http_error(exc) from exc
     return _out(provider)
 
 
@@ -140,5 +103,8 @@ async def clear_provider(
 async def test_provider(
     provider_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> dict:
-    provider = await _provider_or_404(db, provider_id)
+    try:
+        provider = await get_provider(db, provider_id)
+    except ProviderError as exc:
+        raise _http_error(exc) from exc
     return await probe_provider(db, provider)

@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import time
+from typing import Literal
 
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.queue import WORKER_HEALTH_KEY, get_pool
-from app.schemas import AdminHealthOut, HealthCheck
 
 # The worker sets the key with a TTL just above its interval, so the age is read
 # from the TTL: WORKER_HEALTH_INTERVAL + 1 outside, minus the TTL left inside.
 WORKER_INTERVAL_SECONDS = settings.worker_health_interval + 1
+
+
+class HealthCheck(BaseModel):
+    name: str
+    ok: bool
+    detail: str = ""
+    latency_ms: int | None = None
+
+
+class HealthReport(BaseModel):
+    status: Literal["ok", "degraded"]
+    checks: list[HealthCheck]
 
 
 def _elapsed_ms(start: float) -> int:
@@ -39,8 +52,10 @@ def queue_state(queued: int, wait: int) -> tuple[bool, str]:
     return False, f"{detail} The queue is stuck."
 
 
-async def system_health(db: AsyncSession) -> AdminHealthOut:
-    checks = [HealthCheck(name="API", ok=True, detail="The API answers requests.")]
+async def system_health(db: AsyncSession) -> HealthReport:
+    checks: list[HealthCheck] = [
+        HealthCheck(name="API", ok=True, detail="The API answers requests.")
+    ]
 
     start = time.monotonic()
     try:
@@ -75,7 +90,7 @@ async def system_health(db: AsyncSession) -> AdminHealthOut:
         )
     except Exception as exc:
         checks.append(HealthCheck(name="Redis", ok=False, detail=str(exc)[:200]))
-        return AdminHealthOut(status="degraded", checks=checks)
+        return HealthReport(status="degraded", checks=checks)
 
     try:
         beat = await redis.get(WORKER_HEALTH_KEY)
@@ -92,5 +107,7 @@ async def system_health(db: AsyncSession) -> AdminHealthOut:
     except Exception as exc:
         checks.append(HealthCheck(name="Worker", ok=False, detail=str(exc)[:200]))
 
-    status = "ok" if all(check.ok for check in checks) else "degraded"
-    return AdminHealthOut(status=status, checks=checks)
+    status: Literal["ok", "degraded"] = (
+        "ok" if all(check.ok for check in checks) else "degraded"
+    )
+    return HealthReport(status=status, checks=checks)

@@ -18,7 +18,7 @@ from app.core.config import settings
 from app.db.models import AgentTool, AgentVersion, McpServer, McpTool
 from app.llm.gateway import LLMGateway
 from app.llm.vendors import snapshot_provider
-from app.services.mcp import load_tools
+from app.mcp_client import load_tools
 
 log = logging.getLogger(__name__)
 

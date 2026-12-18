@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import { apiErrorMessage } from '~/utils/apiError'
+import { formatDate } from '~/utils/format'
+import { connectorStatusColor } from '~/utils/status'
 
 type ConnectorOut = components['schemas']['ConnectorOut']
 
@@ -17,6 +20,9 @@ const loading = ref(true)
 const saving = ref(false)
 const syncingId = ref('')
 const reindexingId = ref('')
+let disposed = false
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+let syncWaitResolve: (() => void) | null = null
 
 const modal = reactive({ open: false, id: '', name: 'Google Drive', folder_id: '' })
 const editing = computed(() => Boolean(modal.id))
@@ -37,22 +43,31 @@ function statusOf(connector: ConnectorOut): string {
   return 'Connected'
 }
 
-function statusColor(connector: ConnectorOut): 'success' | 'warning' | 'error' | 'neutral' {
-  if (!connector.has_credentials || !connector.enabled) return 'neutral'
-  if (connector.last_error) return 'error'
-  return 'success'
-}
-
-function formatDate(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString() : 'Never'
+function wait(ms: number) {
+  return new Promise<void>((resolve) => {
+    syncWaitResolve = resolve
+    syncTimer = setTimeout(() => {
+      syncTimer = null
+      syncWaitResolve = null
+      resolve()
+    }, ms)
+  })
 }
 
 async function load() {
   loading.value = true
   try {
-    connectors.value = await api<ConnectorOut[]>('/admin/connectors')
+    const rows = await api<ConnectorOut[]>('/admin/connectors')
+    if (!disposed) connectors.value = rows
+  } catch (error) {
+    if (!disposed) {
+      toast.add({
+        title: apiErrorMessage(error, 'Could not load the sources'),
+        color: 'error',
+      })
+    }
   } finally {
-    loading.value = false
+    if (!disposed) loading.value = false
   }
 }
 
@@ -94,8 +109,8 @@ async function saveSource() {
     modal.open = false
     await load()
     connect(created)
-  } catch {
-    toast.add({ title: 'Could not save the source', color: 'error' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not save the source'), color: 'error' })
   } finally {
     saving.value = false
   }
@@ -107,11 +122,15 @@ function connect(connector: ConnectorOut) {
 }
 
 async function toggle(connector: ConnectorOut) {
-  await api(`/admin/connectors/${connector.id}`, {
-    method: 'PATCH',
-    body: { enabled: !connector.enabled },
-  })
-  await load()
+  try {
+    await api(`/admin/connectors/${connector.id}`, {
+      method: 'PATCH',
+      body: { enabled: !connector.enabled },
+    })
+    await load()
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not change the source'), color: 'error' })
+  }
 }
 
 async function reindexFiles(connector: ConnectorOut) {
@@ -127,8 +146,8 @@ async function reindexFiles(connector: ConnectorOut) {
       color: 'success',
     })
     emit('changed')
-  } catch {
-    toast.add({ title: 'Could not queue the re-index', color: 'error' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not queue the re-index'), color: 'error' })
   } finally {
     reindexingId.value = ''
   }
@@ -140,15 +159,20 @@ async function syncNow(connector: ConnectorOut) {
   const before = connector.last_sync_at
   try {
     await api(`/admin/connectors/${connector.id}/sync`, { method: 'POST' })
-  } catch {
-    toast.add({ title: 'Could not start the sync', color: 'error' })
-    syncingId.value = ''
+  } catch (error) {
+    if (!disposed) {
+      toast.add({ title: apiErrorMessage(error, 'Could not start the sync'), color: 'error' })
+      syncingId.value = ''
+    }
     return
   }
   try {
     for (let attempt = 0; attempt < 80; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, pollMs))
+      if (disposed) return
+      await wait(pollMs)
+      if (disposed) return
       const rowsNow = await api<ConnectorOut[]>('/admin/connectors')
+      if (disposed) return
       connectors.value = rowsNow
       const row = rowsNow.find((item) => item.id === connector.id)
       if (!row) return
@@ -162,18 +186,28 @@ async function syncNow(connector: ConnectorOut) {
         return
       }
     }
-    toast.add({ title: 'The sync is still running. Reload the page later.', color: 'warning' })
+    if (!disposed) {
+      toast.add({ title: 'The sync is still running. Reload the page later.', color: 'warning' })
+    }
+  } catch (error) {
+    if (!disposed) {
+      toast.add({ title: apiErrorMessage(error, 'Could not check the sync'), color: 'error' })
+    }
   } finally {
-    syncingId.value = ''
+    if (!disposed) syncingId.value = ''
   }
 }
 
 async function remove(connector: ConnectorOut) {
   if (!window.confirm(`Remove ${connector.name} and its files from this knowledge base?`)) return
-  await api(`/admin/connectors/${connector.id}`, { method: 'DELETE' })
-  await load()
-  emit('changed')
-  toast.add({ title: 'Source removed', color: 'success' })
+  try {
+    await api(`/admin/connectors/${connector.id}`, { method: 'DELETE' })
+    await load()
+    emit('changed')
+    toast.add({ title: 'Source removed', color: 'success' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'The source was not removed'), color: 'error' })
+  }
 }
 
 function clearQuery() {
@@ -184,7 +218,9 @@ function clearQuery() {
 }
 
 onMounted(async () => {
+  disposed = false
   await load()
+  if (disposed) return
   const error = String(route.query.error || '')
   if (route.query.connected) {
     toast.add({ title: 'Drive account connected', color: 'success' })
@@ -198,7 +234,15 @@ onMounted(async () => {
   if (error || route.query.connected) clearQuery()
 })
 
-watch(() => props.knowledgeBaseId, load)
+onUnmounted(() => {
+  disposed = true
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = null
+  syncWaitResolve?.()
+  syncWaitResolve = null
+})
+
+watch(() => props.knowledgeBaseId, () => void load())
 </script>
 
 <template>
@@ -238,13 +282,14 @@ watch(() => props.knowledgeBaseId, load)
         <div class="min-w-0 flex-1 space-y-1">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm font-medium">{{ row.name }}</span>
-            <UBadge :color="statusColor(row)" variant="subtle" size="sm">
+            <UBadge :color="connectorStatusColor(row)" variant="subtle" size="sm">
               {{ statusOf(row) }}
             </UBadge>
           </div>
           <p class="text-xs text-muted">
             {{ row.folder_id ? `Folder ${row.folder_id}` : 'Whole Drive' }} ·
-            {{ row.account_email || 'No account' }} · Last sync {{ formatDate(row.last_sync_at) }}
+            {{ row.account_email || 'No account' }} · Last sync
+            {{ formatDate(row.last_sync_at, undefined, 'Never') }}
           </p>
           <p v-if="row.last_error" class="text-xs text-red-700 dark:text-red-400">
             {{ row.last_error }}

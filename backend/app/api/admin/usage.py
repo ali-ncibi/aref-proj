@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter
 
 from app.core.rbac import AdminUser, DbSession
-from app.db.models import Run, RunStep
-from app.schemas import RunOut, RunStepOut, UsageSummary
+from app.schemas import UsageSummary
 from app.services import usage as usage_service
 
 router = APIRouter()
@@ -19,7 +18,7 @@ async def usage_summary(
     admin: AdminUser,
     db: DbSession,
     days: int = 30,
-    period: str = "day",
+    period: Literal["day", "week", "month"] = "day",
     agent_id: uuid.UUID | None = None,
     exclude_evaluations: bool = False,
 ) -> UsageSummary:
@@ -32,30 +31,3 @@ async def usage_summary(
         exclude_evaluations=exclude_evaluations,
     )
     return UsageSummary(**data)
-
-
-@router.get("/runs/{run_id}", response_model=RunOut)
-async def run_trace(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> RunOut:
-    run = await db.get(Run, run_id)
-    if run is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "not_found", "message": "Run not found."},
-        )
-    steps = (
-        await db.scalars(
-            select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.created_at)
-        )
-    ).all()
-    return RunOut(
-        id=run.id,
-        status=run.status,
-        error=run.error,
-        prompt_tokens=run.prompt_tokens,
-        completion_tokens=run.completion_tokens,
-        embedding_tokens=run.embedding_tokens,
-        latency_ms=run.latency_ms,
-        started_at=run.started_at,
-        finished_at=run.finished_at,
-        steps=[RunStepOut.model_validate(step) for step in steps],
-    )

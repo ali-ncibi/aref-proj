@@ -6,9 +6,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.agents.prompts import SYSTEM_DEFAULT
+from app.core.tenant import SessionFactory
 
 Scope = tuple[uuid.UUID, uuid.UUID | None]
 
@@ -23,7 +22,7 @@ class ToolContext:
     run_id: uuid.UUID
     agent_id: uuid.UUID
     scopes: list[Scope]
-    session_factory: async_sessionmaker[AsyncSession]
+    session_factory: SessionFactory
     embed: Callable[[str], Awaitable[list[float]]]
     # Every passage handed to the model, with the number it was shown under.
     candidates: list[dict[str, Any]] = field(default_factory=list)

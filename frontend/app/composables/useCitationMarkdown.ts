@@ -1,6 +1,6 @@
-import MarkdownIt from 'markdown-it'
 import { useId } from 'vue'
 import type { Citation } from '~/composables/useChatStream'
+import { createMarkdownRenderer } from '~/composables/useMarkdown'
 
 /**
  * Render an answer as markdown and turn the [n] markers the model writes into
@@ -32,19 +32,7 @@ export function useCitationMarkdown(
     return numbers
   })
 
-  const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
-  const renderLink =
-    md.renderer.rules.link_open ??
-    ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
-
-  md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-    const href = tokens[idx]?.attrGet('href') ?? ''
-    // Content from documents and the web is untrusted: only allow http(s) links.
-    if (!/^https?:\/\//i.test(href)) tokens[idx]?.attrSet('href', '#')
-    tokens[idx]?.attrSet('target', '_blank')
-    tokens[idx]?.attrSet('rel', 'noopener noreferrer nofollow')
-    return renderLink(tokens, idx, options, env, self)
-  }
+  const md = createMarkdownRenderer()
 
   md.inline.ruler.before('link', 'citation_ref', (state, silent) => {
     if (state.src.charCodeAt(state.pos) !== 0x5b) return false

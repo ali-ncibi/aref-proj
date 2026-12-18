@@ -1,12 +1,6 @@
 import type { components } from '~/types/api'
 
-export interface QuotaSnapshot {
-  messages_used_today: number | null
-  messages_limit: number | null
-  tokens_used_this_month: number | null
-  tokens_limit: number | null
-  expires_at?: string | null
-}
+export type QuotaSnapshot = components['schemas']['QuotaOut']
 
 export type Citation = components['schemas']['Citation']
 
@@ -37,6 +31,7 @@ function parseFrame(raw: string): Frame | null {
 }
 
 export function useChatStream() {
+  const router = useRouter()
   const streaming = ref(false)
   let controller: AbortController | null = null
 
@@ -53,6 +48,9 @@ export function useChatStream() {
       })
 
       if (!response.ok) {
+        if (response.status === 401) {
+          await handleUnauthorized(router)
+        }
         const body = await response.json().catch(() => null)
         const detail = body?.detail
         const message =

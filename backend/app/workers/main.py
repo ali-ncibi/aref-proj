@@ -10,17 +10,17 @@ from typing import Any
 from arq import cron
 from arq import func as arq_func
 from arq.connections import RedisSettings
-from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.core.queue import WORKER_HEALTH_KEY, enqueue_ingest
+from app.core.queue import WORKER_HEALTH_KEY
+from app.core.queue import release_stuck_jobs as release_queued_jobs
 from app.core.tenant import reset_scope, set_tenant, tenant_ids
-from app.db.models import Document, UsageEvent
 from app.db.session import dispose_engine, get_sessionmaker
 from app.services.connectors import sync_connector as run_connector_sync
+from app.services.documents import requeue_pending
 from app.services.evaluations import recover_stale_runs, run_evaluation
 from app.services.ingestion import ingest_document as run_ingest
-from app.services.quota import token_key
+from app.services.usage import refresh_redis_counters
 
 log = logging.getLogger(__name__)
 
@@ -40,38 +40,11 @@ async def evaluate_agent(ctx: dict[str, Any], run_id: str) -> None:
 
 
 async def rollup_usage(ctx: dict[str, Any]) -> None:
-    """Refill the Redis token counters from Postgres. Postgres stays the truth."""
-    if not ctx.get("redis"):
+    """Refill the Redis token counters from Postgres."""
+    redis = ctx.get("redis")
+    if not redis:
         return
-    redis = ctx["redis"]
-    start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    refreshed = 0
-    async with get_sessionmaker()() as db:
-        try:
-            # One pass per tenant: the roll-up query sees only that tenant.
-            for tenant in await tenant_ids(db):
-                await set_tenant(db, tenant)
-                rows = (
-                    await db.execute(
-                        select(
-                            UsageEvent.user_id,
-                            UsageEvent.agent_id,
-                            func.coalesce(func.sum(UsageEvent.total_tokens), 0),
-                        )
-                        .where(UsageEvent.created_at >= start)
-                        .group_by(UsageEvent.user_id, UsageEvent.agent_id)
-                    )
-                ).all()
-                for user_id, agent_id, total in rows:
-                    if user_id is None or agent_id is None:
-                        continue
-                    key = token_key(user_id, agent_id)
-                    await redis.set(
-                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
-                    )
-                    refreshed += 1
-        finally:
-            await reset_scope(db)
+    refreshed = await refresh_redis_counters(redis)
     log.info("usage roll-up refreshed %s counters", refreshed)
 
 
@@ -105,16 +78,9 @@ async def requeue_stuck_ingests(ctx: dict[str, Any]) -> int:
         try:
             for tenant in await tenant_ids(db):
                 await set_tenant(db, tenant)
-                rows = (
-                    await db.scalars(
-                        select(Document)
-                        .where(Document.status == "pending", Document.updated_at < cutoff)
-                        .limit(settings.requeue_batch)
-                    )
-                ).all()
-                for document in rows:
-                    if await enqueue_ingest(document.id):
-                        queued += 1
+                queued += await requeue_pending(
+                    db, cutoff=cutoff, limit=settings.requeue_batch
+                )
         finally:
             await reset_scope(db)
     if queued:
@@ -123,22 +89,8 @@ async def requeue_stuck_ingests(ctx: dict[str, Any]) -> int:
 
 
 async def release_stuck_jobs(ctx: dict[str, Any]) -> int:
-    """Clear the started marker that a dead worker left on a queued job.
-
-    ARQ skips a job while its ``in-progress`` key exists, and a worker that
-    dies mid-job never removes it. The job then stays in the queue and no
-    worker picks it up. Only jobs still in the queue are touched, so a job
-    that finished is not changed.
-    """
-    redis = ctx.get("redis")
-    if not redis:
-        return 0
-    job_ids = await redis.zrange("arq:queue", 0, -1)
-    released = 0
-    for raw in job_ids:
-        job_id = raw.decode() if isinstance(raw, bytes) else str(raw)
-        released += int(await redis.delete(f"arq:in-progress:{job_id}"))
-    return released
+    """Clear started markers that dead workers left on queued jobs."""
+    return await release_queued_jobs(ctx.get("redis"))
 
 
 async def startup(ctx: dict[str, Any]) -> None:

@@ -1,3 +1,5 @@
+"""Access rules for agent grants."""
+
 from __future__ import annotations
 
 import uuid

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 EVALUATION_FIELD = "evaluation"
-EVALUATION_VALUE = "true"
 
 
 def base_config(version: Any) -> dict[str, Any]:
@@ -22,9 +21,3 @@ def base_config(version: Any) -> dict[str, Any]:
 def evaluation_config(version: Any) -> dict[str, Any]:
     """The snapshot for a run that an evaluation made."""
     return {**base_config(version), EVALUATION_FIELD: True}
-
-
-def is_evaluation(config: dict[str, Any] | None) -> bool:
-    if not config:
-        return False
-    return config.get(EVALUATION_FIELD) is True

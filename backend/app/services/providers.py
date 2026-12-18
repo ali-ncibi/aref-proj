@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import DomainError
+from app.core.security import encrypt_secret
 from app.db.models import ProviderConfig
 from app.llm.gateway import LLMGateway
-from app.llm.vendors import PROVIDER_KINDS
+from app.llm.vendors import PROVIDER_KINDS, find_vendor, missing_labels
+
+
+class ProviderError(DomainError):
+    """A provider use case failed."""
 
 
 def new_provider_row(tenant_id: uuid.UUID, kind: str) -> ProviderConfig:
@@ -49,6 +56,62 @@ def clear_provider_values(provider: ProviderConfig) -> None:
     provider.input_price = None
     provider.output_price = None
     provider.extra = {}
+
+
+async def get_provider(db: AsyncSession, provider_id: uuid.UUID) -> ProviderConfig:
+    provider = await db.get(ProviderConfig, provider_id)
+    if provider is None:
+        raise ProviderError("not_found", "Provider not found.")
+    return provider
+
+
+async def update_provider(
+    db: AsyncSession, provider_id: uuid.UUID, changes: dict[str, Any]
+) -> ProviderConfig:
+    """Update one provider row and validate the complete result."""
+    provider = await get_provider(db, provider_id)
+    if changes.get("vendor") is not None:
+        vendor = str(changes["vendor"]).strip()
+        if find_vendor(provider.kind, vendor) is None:
+            raise ProviderError(
+                "invalid_vendor", "Choose a vendor from the list for this provider."
+            )
+        provider.vendor = vendor
+    if changes.get("base_url") is not None:
+        provider.base_url = str(changes["base_url"]).strip()
+    if changes.get("model") is not None:
+        provider.model = str(changes["model"]).strip()
+    if changes.get("api_key") is not None:
+        key = str(changes["api_key"]).strip()
+        provider.api_key_encrypted = encrypt_secret(key) if key else None
+    if "embedding_dim" in changes:
+        provider.embedding_dim = changes["embedding_dim"]
+    # An explicit null clears the price, so check which fields the request sent.
+    if "input_price" in changes:
+        provider.input_price = changes["input_price"]
+    if "output_price" in changes:
+        provider.output_price = changes["output_price"]
+    if changes.get("extra") is not None:
+        provider.extra = changes["extra"] if provider.kind == "reranker" else {}
+
+    problems = missing_labels(provider)
+    if problems:
+        await db.rollback()
+        raise ProviderError(
+            "provider_incomplete",
+            "Fill all required fields: " + ", ".join(problems) + ".",
+        )
+    await db.commit()
+    await db.refresh(provider)
+    return provider
+
+
+async def clear_provider(db: AsyncSession, provider_id: uuid.UUID) -> ProviderConfig:
+    provider = await get_provider(db, provider_id)
+    clear_provider_values(provider)
+    await db.commit()
+    await db.refresh(provider)
+    return provider
 
 
 async def test_provider(db: AsyncSession, provider: ProviderConfig) -> dict:

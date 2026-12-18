@@ -5,26 +5,27 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import RedirectResponse
 
+from app.api.errors import to_http
 from app.core.rbac import AdminUser, DbSession
-from app.schemas import (
+from app.schemas import ReindexOut
+from app.services import connectors as connector_service
+from app.services.connector_schemas import (
     ConnectorAppOut,
     ConnectorAppUpdate,
     ConnectorCreate,
     ConnectorOut,
     ConnectorUpdate,
-    ReindexOut,
 )
-from app.services import connectors as connector_service
 from app.services.connectors import ConnectorError
 
 router = APIRouter()
 
 
+_STATUS = {"not_found": 404, "not_connected": 409}
+
+
 def _http(exc: ConnectorError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.message},
-    )
+    return to_http(exc, _STATUS)
 
 
 @router.get("/connector-apps", response_model=list[ConnectorAppOut])
@@ -87,9 +88,10 @@ async def reindex_connector(
     connector_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> ReindexOut:
     try:
-        return await connector_service.reindex_connector(db, connector_id, admin.email)
+        queued = await connector_service.reindex_connector(db, connector_id, admin.email)
     except ConnectorError as exc:
         raise _http(exc) from exc
+    return ReindexOut(queued=queued)
 
 
 @router.post("/connectors/{connector_id}/sync", response_model=ConnectorOut)

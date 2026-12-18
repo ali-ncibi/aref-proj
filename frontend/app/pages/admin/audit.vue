@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import { usePagedList } from '~/composables/usePagedList'
+import { apiErrorMessage } from '~/utils/apiError'
+import { formatDate } from '~/utils/format'
 
 type ConversationView = components['schemas']['ConversationViewOut']
-type ConversationViewPage = components['schemas']['ConversationViewPage']
 type ConversationViewFilters = components['schemas']['ConversationViewFilters']
 type AuditEvent = components['schemas']['AuditEventOut']
 type AuditEventPage = components['schemas']['AuditEventPage']
@@ -10,13 +12,11 @@ type AuditEventPage = components['schemas']['AuditEventPage']
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
 const api = useApi()
+const toast = useToast()
 
-const views = ref<ConversationView[]>([])
-const total = ref(0)
-const loading = ref(true)
-const loadingMore = ref(false)
-const pageSize = useRuntimeConfig().public.pageSize
 const filters = reactive({ admin_email: 'all', agent_name: 'all', since: '', until: '' })
+const { items: views, total, loading, loadingMore, load, loadMore } =
+  usePagedList<ConversationView>({ endpoint: '/admin/conversation-views', filters })
 const actions = ref<AuditEvent[]>([])
 const actionsLoading = ref(true)
 const options = ref<ConversationViewFilters>({ admins: [], agents: [] })
@@ -33,38 +33,6 @@ const hasFilters = computed(() =>
   Object.entries(filters).some(([, value]) => value && value !== 'all'),
 )
 
-// Ignore a slow reply when a newer load has started (for example after a filter change).
-let loadToken = 0
-
-async function load(reset = true) {
-  const token = ++loadToken
-  if (reset) loading.value = true
-  else loadingMore.value = true
-  try {
-    const params = new URLSearchParams({
-      limit: String(pageSize),
-      offset: String(reset ? 0 : views.value.length),
-    })
-    for (const [key, value] of Object.entries(filters)) {
-      if (value && value !== 'all') params.set(key, value)
-    }
-    const page = await api<ConversationViewPage>(`/admin/conversation-views?${params}`)
-    if (token !== loadToken) return
-    const items = page.items ?? []
-    views.value = reset ? items : [...views.value, ...items]
-    total.value = page.total ?? 0
-  } finally {
-    if (token === loadToken) {
-      loading.value = false
-      loadingMore.value = false
-    }
-  }
-}
-
-function loadMore() {
-  load(false)
-}
-
 function clearFilters() {
   filters.admin_email = 'all'
   filters.agent_name = 'all'
@@ -72,15 +40,13 @@ function clearFilters() {
   filters.until = ''
 }
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString()
-}
-
 async function loadActions() {
   actionsLoading.value = true
   try {
     const page = await api<AuditEventPage>('/admin/audit/actions?limit=20')
     actions.value = page.items ?? []
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not load admin actions'), color: 'error' })
   } finally {
     actionsLoading.value = false
   }
@@ -91,7 +57,11 @@ onMounted(async () => {
   const optionsRequest = api<ConversationViewFilters>('/admin/conversation-views/filters')
   loadActions()
   await load()
-  options.value = await optionsRequest
+  try {
+    options.value = await optionsRequest
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not load the filters'), color: 'error' })
+  }
 })
 
 watch(filters, () => load(true), { deep: true })

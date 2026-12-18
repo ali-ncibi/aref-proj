@@ -74,6 +74,11 @@ async function scrollDown() {
   if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight
 }
 
+function updateFeedback(message: UiMessage, payload: { feedback: string; feedbackNote: string }) {
+  message.feedback = payload.feedback
+  message.feedbackNote = payload.feedbackNote
+}
+
 function openCitation(citation: Citation) {
   preview.value = {
     documentId: citation.document_id,
@@ -312,6 +317,7 @@ const warning = computed(() => quotaWarning(quota.value))
               :feedback-note="message.feedbackNote"
               @preview="openCitation"
               @regenerate="regenerate"
+              @feedback-saved="updateFeedback(message, $event)"
             />
 
             <div

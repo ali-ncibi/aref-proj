@@ -5,10 +5,10 @@ export function formatQuotaLabel(quota: QuotaSnapshot | null | undefined): strin
   if (!quota) return ''
   const parts: string[] = []
   if (quota.messages_limit) {
-    parts.push(`${quota.messages_used_today}/${quota.messages_limit} messages today`)
+    parts.push(`${quota.messages_used_today ?? 0}/${quota.messages_limit} messages today`)
   }
   if (quota.tokens_limit) {
-    parts.push(`${quota.tokens_used_this_month}/${quota.tokens_limit} tokens this month`)
+    parts.push(`${quota.tokens_used_this_month ?? 0}/${quota.tokens_limit} tokens this month`)
   }
   return parts.join(' · ')
 }
@@ -18,6 +18,15 @@ function ratio(used: number | null | undefined, limit: number | null | undefined
   return used / limit
 }
 
+type UsageLevel = 'ok' | 'near' | 'full'
+
+function levelOf(values: number[]): UsageLevel {
+  const top = Math.max(0, ...values)
+  if (top >= 1) return 'full'
+  if (top >= 0.8) return 'near'
+  return 'ok'
+}
+
 function highest(quota: QuotaSnapshot | null | undefined) {
   if (!quota) return { level: 'none' as const, kind: '', percent: 0 }
   const rows = [
@@ -25,9 +34,10 @@ function highest(quota: QuotaSnapshot | null | undefined) {
     { kind: 'monthly token', value: ratio(quota.tokens_used_this_month, quota.tokens_limit) },
   ].sort((a, b) => b.value - a.value)
   const top = rows[0]!
-  if (top.value >= 1) return { level: 'full' as const, kind: top.kind, percent: 100 }
-  if (top.value >= 0.8) {
-    return { level: 'near' as const, kind: top.kind, percent: Math.floor(top.value * 100) }
+  const level = levelOf([top.value])
+  if (level === 'full') return { level, kind: top.kind, percent: 100 }
+  if (level === 'near') {
+    return { level, kind: top.kind, percent: Math.floor(top.value * 100) }
   }
   return { level: 'ok' as const, kind: '', percent: 0 }
 }
@@ -60,15 +70,8 @@ export function agentUsageLabel(
 export function agentUsageLevel(
   used: { messages: number; tokens: number },
   limit: { messages: number | null; tokens: number | null },
-): 'ok' | 'near' | 'full' {
-  const values = [
-    ratio(used.messages, limit.messages),
-    ratio(used.tokens, limit.tokens),
-  ]
-  const top = Math.max(...values)
-  if (top >= 1) return 'full'
-  if (top >= 0.8) return 'near'
-  return 'ok'
+): UsageLevel {
+  return levelOf([ratio(used.messages, limit.messages), ratio(used.tokens, limit.tokens)])
 }
 
 /** The full bar in percent, capped at 100. */

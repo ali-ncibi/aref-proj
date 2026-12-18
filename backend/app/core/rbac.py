@@ -8,11 +8,11 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.grants import EffectiveGrant, resolve_grant
 from app.core.security import decode_session_token
 from app.core.tenant import reset_scope, set_auth_scope, set_platform, set_tenant
 from app.db.models import Tenant, User
 from app.db.session import get_db
-from app.services.grants import EffectiveGrant, resolve_grant
 
 
 def _unauthorized(message: str = "Sign in to continue.") -> HTTPException:

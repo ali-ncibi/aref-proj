@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -47,7 +48,7 @@ class Tenant(Timestamped, Base):
     __tablename__ = "tenant"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    slug: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     # Sent to every agent of this tenant as organization context.
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -69,7 +70,10 @@ class Tenant(Timestamped, Base):
         String(300), nullable=False, default="openid email profile"
     )
 
-    __table_args__ = (CheckConstraint("status in ('active', 'disabled')", name="ck_tenant_status"),)
+    __table_args__ = (
+        CheckConstraint("status in ('active', 'disabled')", name="ck_tenant_status"),
+        UniqueConstraint("slug", name="tenant_slug_key"),
+    )
 
 
 class TenantDomain(Timestamped, Base):
@@ -78,10 +82,19 @@ class TenantDomain(Timestamped, Base):
     __tablename__ = "tenant_domain"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=_uuid)
-    tenant_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("tenant.id", ondelete="CASCADE"), nullable=False, index=True
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id"],
+            ["tenant.id"],
+            ondelete="CASCADE",
+            name="fk_tenant_domain_tenant",
+        ),
+        UniqueConstraint("domain", name="tenant_domain_domain_key"),
+        Index("ix_tenant_domain_tenant_id", "tenant_id"),
     )
-    domain: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
 
 
 class User(Timestamped, Base):

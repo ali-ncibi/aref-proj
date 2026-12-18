@@ -35,7 +35,6 @@ const kindLabels = computed<Record<string, string>>(() =>
 const missingProviders = computed(() =>
   providers.value.filter((item) => !item.configured),
 )
-const editing = computed(() => Boolean(modal.id))
 const vendors = computed<ProviderVendorOut[]>(
   () => kinds.value.find((item) => item.kind === modal.kind)?.vendors ?? [],
 )

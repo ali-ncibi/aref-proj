@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import { NO_DOCUMENT, useEvalQuestionDraft } from '~/composables/useEvalQuestionDraft'
+import { usePagedList } from '~/composables/usePagedList'
+import { apiErrorMessage } from '~/utils/apiError'
+import { formatDate } from '~/utils/format'
 
 type AgentOut = components['schemas']['AgentOut']
 type UserOut = components['schemas']['UserOut']
 type AdminConversation = components['schemas']['AdminConversationOut']
 type AdminConversationDetail = components['schemas']['AdminConversationDetail']
-type AdminConversationPage = components['schemas']['AdminConversationPage']
 type ChatMessage = components['schemas']['ChatMessageOut']
-type DocumentRow = { id: string; title: string }
 
 definePageMeta({ middleware: 'admin', layout: 'admin' })
 
@@ -16,12 +18,15 @@ const toast = useToast()
 
 const agents = ref<AgentOut[]>([])
 const users = ref<UserOut[]>([])
-const conversations = ref<AdminConversation[]>([])
-const total = ref(0)
-const loading = ref(true)
-const loadingMore = ref(false)
-const pageSize = useRuntimeConfig().public.pageSize
 const filters = reactive({ agent_id: 'all', user_id: 'all', since: '', until: '' })
+const {
+  items: conversations,
+  total,
+  loading,
+  loadingMore,
+  load,
+  loadMore: loadMoreConversations,
+} = usePagedList<AdminConversation>({ endpoint: '/admin/conversations', filters })
 const selected = ref<AdminConversationDetail | null>(null)
 const transcriptOpen = computed({
   get: () => selected.value !== null,
@@ -30,11 +35,9 @@ const transcriptOpen = computed({
   },
 })
 const opening = ref('')
-const documents = ref<DocumentRow[]>([])
 const questionOpen = ref(false)
-const questionBusy = ref(false)
-// Reka Select forbids an empty string item value, so use a sentinel for "none".
-const NO_DOCUMENT = '__none__'
+const { documents, questionBusy, documentItems, ensureDocuments, submitQuestion } =
+  useEvalQuestionDraft()
 const questionDraft = reactive({
   agentId: '',
   lang: 'en' as 'en' | 'fr',
@@ -43,10 +46,6 @@ const questionDraft = reactive({
   expectedDocumentId: NO_DOCUMENT,
   expectAbsent: false,
 })
-const documentItems = computed(() => [
-  { label: 'No expected document', value: NO_DOCUMENT },
-  ...documents.value.map((doc) => ({ label: doc.title, value: doc.id })),
-])
 
 const agentOptions = computed(() => [
   { label: 'All agents', value: 'all' },
@@ -65,63 +64,25 @@ const hiddenAgents = computed(() =>
   agents.value.filter((agent) => agent.private_conversations).map((agent) => agent.name),
 )
 
-// Ignore a slow reply when a newer load has started (for example after a filter change).
-let loadToken = 0
-
-async function loadConversations(reset = true) {
-  const token = ++loadToken
-  if (reset) loading.value = true
-  else loadingMore.value = true
-  try {
-    const params = new URLSearchParams({
-      limit: String(pageSize),
-      offset: String(reset ? 0 : conversations.value.length),
-    })
-    for (const [key, value] of Object.entries(filters)) {
-      if (value && value !== 'all') params.set(key, value)
-    }
-    const page = await api<AdminConversationPage>(`/admin/conversations?${params}`)
-    if (token !== loadToken) return
-    const items = page.items ?? []
-    conversations.value = reset ? items : [...conversations.value, ...items]
-    total.value = page.total ?? 0
-  } finally {
-    if (token === loadToken) {
-      loading.value = false
-      loadingMore.value = false
-    }
-  }
-}
-
 function loadMore() {
-  loadConversations(false)
+  return loadMoreConversations()
 }
 
 async function openConversation(item: AdminConversation) {
   opening.value = item.id
   try {
     selected.value = await api<AdminConversationDetail>(`/admin/conversations/${item.id}`)
-  } catch {
-    toast.add({ title: 'Could not open the conversation', color: 'error' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not open the conversation'), color: 'error' })
   } finally {
     opening.value = ''
   }
 }
 
-function formatDate(value: string): string {
-  return new Date(value).toLocaleString()
-}
-
 async function openQuestionModal(message: ChatMessage, index: number) {
   const detail = selected.value
   if (!detail) return
-  if (!documents.value.length) {
-    try {
-      documents.value = await api<DocumentRow[]>('/admin/documents')
-    } catch {
-      // The admin can still create a question without an expected document.
-    }
-  }
+  await ensureDocuments()
   const messages = detail.messages ?? []
   const previousUser = [...messages.slice(0, index)]
     .reverse()
@@ -139,31 +100,17 @@ async function openQuestionModal(message: ChatMessage, index: number) {
 }
 
 async function createQuestion() {
-  const text = questionDraft.text.trim()
-  if (!text || !questionDraft.agentId || questionBusy.value) return
-  questionBusy.value = true
-  try {
-    await api('/admin/evaluations/questions', {
-      method: 'POST',
-      body: {
-        agent_id: questionDraft.agentId,
-        lang: questionDraft.lang,
-        text,
-        reference_answer: questionDraft.reference.trim(),
-        expected_document_id:
-          questionDraft.expectedDocumentId && questionDraft.expectedDocumentId !== NO_DOCUMENT
-            ? questionDraft.expectedDocumentId
-            : null,
-        expect_absent: questionDraft.expectAbsent,
-      },
-    })
-    questionOpen.value = false
-    toast.add({ title: 'Added to evaluation questions', color: 'success' })
-  } catch {
-    toast.add({ title: 'Could not add the evaluation question', color: 'error' })
-  } finally {
-    questionBusy.value = false
-  }
+  const created = await submitQuestion({
+    agentId: questionDraft.agentId,
+    lang: questionDraft.lang,
+    text: questionDraft.text,
+    reference: questionDraft.reference,
+    expectedDocumentId: questionDraft.expectedDocumentId,
+    expectAbsent: questionDraft.expectAbsent,
+  })
+  if (!created) return
+  questionOpen.value = false
+  toast.add({ title: 'Added to evaluation questions', color: 'success' })
 }
 
 onMounted(async () => {
@@ -173,10 +120,10 @@ onMounted(async () => {
   ])
   agents.value = agentRows
   users.value = userRows
-  await loadConversations()
+  await load()
 })
 
-watch(filters, () => loadConversations(true), { deep: true })
+watch(filters, () => load(true), { deep: true })
 </script>
 
 <template>

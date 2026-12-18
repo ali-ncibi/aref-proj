@@ -10,13 +10,14 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "typecheck": "nuxt typecheck",
-    "gen:api": "openapi-typescript ../backend/openapi.json -o app/types/api.ts"
+    "gen:api": "uv run --project ../backend python ../backend/scripts/export_openapi.py && openapi-typescript ../backend/openapi.json -o app/types/api.ts"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.0",
     "@nuxt/ui": "^4.13.1",
     "markdown-it": "^14.1.0",
     "nuxt": "^4.7.1",
+    "tailwindcss": "^4.3.5",
     "vue": "^3.5.0",
     "vue-router": "^4.5.0"
   },

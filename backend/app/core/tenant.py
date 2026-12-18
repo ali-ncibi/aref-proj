@@ -11,10 +11,10 @@ Fail closed: with no value set, the policies match no row.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +26,12 @@ _current: ContextVar[uuid.UUID | None] = ContextVar("tenant_id", default=None)
 
 # An empty value matches no tenant and casts to null in the column default.
 NO_TENANT = ""
+
+
+class SessionFactory(Protocol):
+    """Callable that opens a scoped async session context manager."""
+
+    def __call__(self) -> AbstractAsyncContextManager[AsyncSession]: ...
 
 
 def current_tenant() -> uuid.UUID | None:
@@ -81,10 +87,10 @@ async def tenant_session(tenant_id: uuid.UUID) -> AsyncIterator[AsyncSession]:
             restore_scope(previous_tenant, previous_scope)
 
 
-def scoped_session_factory(tenant_id: uuid.UUID) -> Callable[[], object]:
+def scoped_session_factory(tenant_id: uuid.UUID) -> SessionFactory:
     """A session factory that keeps the tenant. For code that opens sessions late."""
 
-    def factory() -> object:
+    def factory() -> AbstractAsyncContextManager[AsyncSession]:
         return tenant_session(tenant_id)
 
     return factory

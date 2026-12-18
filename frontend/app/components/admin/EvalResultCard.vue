@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import MarkdownIt from 'markdown-it'
 import type { components } from '~/types/api'
+import { renderMarkdown } from '~/composables/useMarkdown'
+import { apiErrorMessage } from '~/utils/apiError'
 
 type EvalResult = components['schemas']['EvalResultOut']
 
 const props = defineProps<{
   result: EvalResult
   number: number
+}>()
+
+const emit = defineEmits<{
+  saved: [result: EvalResult]
 }>()
 
 const api = useApi()
@@ -27,14 +32,16 @@ watch(
 )
 
 watch(
-  () => props.result.feedback,
-  (value) => {
-    if (!saving.value) feedback.value = value
+  () => [props.result.feedback, props.result.notes] as const,
+  ([value, note]) => {
+    if (!saving.value) {
+      feedback.value = value
+      notes.value = note
+    }
   },
 )
 
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
-const rendered = computed(() => md.render(props.result.answer || ''))
+const rendered = computed(() => renderMarkdown(props.result.answer))
 const duration = computed(() => `${(props.result.duration_ms / 1000).toFixed(1)} s`)
 const referenceAnswer = computed(() => props.result.reference_answer?.trim() ?? '')
 const citations = computed(() => props.result.citations ?? [])
@@ -75,8 +82,9 @@ async function rate(value: 'up' | 'down') {
     })
     feedback.value = saved.feedback
     notes.value = saved.notes
-  } catch {
-    toast.add({ title: 'Could not save the feedback', color: 'error' })
+    emit('saved', saved)
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not save the feedback'), color: 'error' })
   } finally {
     saving.value = false
   }
@@ -92,9 +100,10 @@ async function saveNotes() {
     })
     feedback.value = saved.feedback
     notes.value = saved.notes
+    emit('saved', saved)
     toast.add({ title: 'Feedback saved', color: 'success' })
-  } catch {
-    toast.add({ title: 'Could not save the notes', color: 'error' })
+  } catch (error) {
+    toast.add({ title: apiErrorMessage(error, 'Could not save the notes'), color: 'error' })
   } finally {
     saving.value = false
   }

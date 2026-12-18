@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import MarkdownIt from 'markdown-it'
 import type { components } from '~/types/api'
 import type { Citation } from '~/composables/useChatStream'
+import { renderMarkdown } from '~/composables/useMarkdown'
+import { apiErrorMessage } from '~/utils/apiError'
 
 type DocumentPageOut = components['schemas']['DocumentPageOut']
 type Box = components['schemas']['PageHighlight']
@@ -76,18 +77,8 @@ const noHighlight = computed(() => {
 const copyText = computed(() => props.snippet?.trim() || text.value?.trim() || '')
 const canCopy = computed(() => copyText.value.length > 0)
 
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
-const renderLink =
-  md.renderer.rules.link_open ??
-  ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
-md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  if (!/^https?:\/\//i.test(tokens[idx]?.attrGet('href') ?? '')) tokens[idx]?.attrSet('href', '#')
-  tokens[idx]?.attrSet('target', '_blank')
-  tokens[idx]?.attrSet('rel', 'noopener noreferrer nofollow')
-  return renderLink(tokens, idx, options, env, self)
-}
 const rendered = computed(() =>
-  isMarkdown.value && text.value ? md.render(text.value) : '',
+  isMarkdown.value && text.value ? renderMarkdown(text.value) : '',
 )
 
 async function load() {
@@ -116,12 +107,11 @@ async function load() {
       text.value = result.text
     }
   } catch (err: unknown) {
-    const detail = (err as { data?: { detail?: { message?: string } } }).data?.detail
     if (isPdf.value) {
-      error.value = detail?.message || 'Could not show this page.'
+      error.value = apiErrorMessage(err, 'Could not show this page.')
     } else {
       unsupported.value = true
-      error.value = detail?.message || 'This file type cannot be shown in the preview.'
+      error.value = apiErrorMessage(err, 'This file type cannot be shown in the preview.')
     }
   } finally {
     loading.value = false

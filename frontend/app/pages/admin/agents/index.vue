@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { components } from '~/types/api'
+import { formatDate } from '~/utils/format'
+import { agentStatusColor } from '~/utils/status'
 
 type AgentOut = components['schemas']['AgentOut']
 type AgentDetail = components['schemas']['AgentDetail']
@@ -20,12 +22,6 @@ const columns = [
   { accessorKey: 'updated_at', header: 'Updated' },
   { id: 'actions', header: '' },
 ]
-
-function statusColor(status: string): 'success' | 'neutral' | 'warning' {
-  if (status === 'published') return 'success'
-  if (status === 'archived') return 'neutral'
-  return 'warning'
-}
 
 async function load() {
   loading.value = true
@@ -123,13 +119,13 @@ onMounted(load)
             </NuxtLink>
           </template>
           <template #status-cell="{ row }">
-            <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
+            <UBadge :color="agentStatusColor(row.original.status)" variant="subtle" size="sm">
               {{ row.original.status }}
             </UBadge>
           </template>
           <template #updated_at-cell="{ row }">
             <span class="text-xs text-muted">
-              {{ new Date(row.original.updated_at).toLocaleString() }}
+              {{ formatDate(row.original.updated_at) }}
             </span>
           </template>
           <template #actions-cell="{ row }">

@@ -9,38 +9,22 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from pathlib import Path
 from xml.etree import ElementTree
 
 from docx import Document as DocxDocument
 
 from app.core.config import settings
-from app.ingestion.parsers import TEXT_SUFFIXES
+from app.ingestion.formats import kind_for
 
 SHEET_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 SLIDE_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
-
-KINDS = {
-    ".docx": "document",
-    ".doc": "document",
-    ".xlsx": "spreadsheet",
-    ".xls": "spreadsheet",
-    ".pptx": "presentation",
-    ".ppt": "presentation",
-}
-
 
 class NoText(Exception):
     """This file type has no text to show."""
 
 
 def kind_of(filename: str) -> str | None:
-    suffix = Path(filename).suffix.lower()
-    if suffix in KINDS:
-        return KINDS[suffix]
-    if suffix in TEXT_SUFFIXES or not suffix:
-        return "text"
-    return None
+    return kind_for(filename)
 
 
 def _docx_text(data: bytes) -> str:
