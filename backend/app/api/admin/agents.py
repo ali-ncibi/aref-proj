@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, select
 
 from app.agents.graph import delete_threads, invalidate
-from app.agents.runner import AgentRunner, RunOutcome, organization_for
 from app.core.config import settings
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import (
@@ -16,11 +15,7 @@ from app.db.models import (
     AgentTool,
     AgentVersion,
     Conversation,
-    Run,
-    RunStep,
 )
-from app.db.session import get_sessionmaker
-from app.llm.gateway import LLMGateway, ProviderNotConfigured
 from app.schemas import (
     AgentCreate,
     AgentDetail,
@@ -34,12 +29,13 @@ from app.schemas import (
     PlaygroundResult,
     QuotaOut,
     RunOut,
-    RunStepOut,
 )
-from app.services import quota, usage
-from app.services.chat import scopes_for
-from app.services.grants import resolve_grant
-from app.services.quota import QuotaError
+from app.services.playground import (
+    PlaygroundError,
+    agent_quota,
+    agent_runs,
+    run_playground,
+)
 from app.services.tenant_limits import TenantLimitReached, check_agent_room
 
 router = APIRouter(prefix="/agents")
@@ -360,173 +356,30 @@ async def playground(
 ) -> PlaygroundResult:
     agent = await _agent_or_404(db, agent_id)
     draft = await _draft(db, agent)
-    scopes = await scopes_for(db, draft.id)
-    user_id = admin.id
-
-    # The playground counts against the admin's own grant, as chat does.
-    grant = await resolve_grant(db, user_id, agent.id)
-    if grant is not None:
-        try:
-            await quota.precheck(db, user_id, grant)
-        except QuotaError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": exc.code, "message": exc.message},
-            ) from exc
-        await quota.reserve_message(user_id, agent.id)
-
-    run = Run(
-        user_id=user_id,
-        agent_id=agent.id,
-        agent_version_id=draft.id,
-        status="running",
-        config_snapshot={
-            "model": draft.model,
-            "temperature": draft.temperature,
-            "max_tokens": draft.max_tokens,
-            "step_cap": draft.step_cap,
-            "agent_version": draft.version,
-            "playground": True,
-        },
-    )
-    db.add(run)
-    await db.commit()
-    await db.refresh(run)
-    # Keep the id: the rollback below expires the object, and a lazy reload
-    # inside a sync attribute access raises MissingGreenlet.
-    run_id = run.id
-
-    organization = await organization_for(db)
-    runner = AgentRunner(
-        gateway=LLMGateway(db),
-        session_factory=get_sessionmaker(),
-        organization=organization,
-    )
-    outcome = RunOutcome()
     try:
-        async for _event in runner.stream(
-            run_id=run_id,
-            agent_id=agent.id,
-            version=draft,
-            user_id=user_id,
-            scopes=scopes,
-            thread_id=uuid.uuid4(),
-            text=body.message,
-            history=[],
-            outcome=outcome,
-        ):
-            pass
-    except ProviderNotConfigured as exc:
-        if grant is not None:
-            await quota.release_message(user_id, agent.id)
+        return await run_playground(db, agent, draft, body, admin)
+    except PlaygroundError as exc:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "provider_missing", "message": str(exc)},
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
         ) from exc
-
-    if grant is not None and outcome.error and not outcome.text:
-        await quota.release_message(user_id, agent.id)
-
-    await db.rollback()
-    run = await db.get(Run, run_id)
-    if run is not None:
-        run.status = "failed" if outcome.error else "succeeded"
-        run.error = outcome.error
-        run.prompt_tokens = outcome.prompt_tokens
-        run.completion_tokens = outcome.completion_tokens
-        run.embedding_tokens = outcome.embedding_tokens
-        run.finished_at = datetime.now(UTC)
-        await db.commit()
-        await usage.record(
-            db,
-            user_id=user_id,
-            agent_id=agent_id,
-            run_id=run_id,
-            prompt_tokens=outcome.prompt_tokens,
-            completion_tokens=outcome.completion_tokens,
-            embedding_tokens=outcome.embedding_tokens,
-        )
-        await db.commit()
-        await quota.record_tokens(
-            user_id, agent_id, outcome.prompt_tokens + outcome.completion_tokens
-        )
-        steps = (
-            await db.scalars(
-                select(RunStep).where(RunStep.run_id == run.id).order_by(RunStep.created_at)
-            )
-        ).all()
-        run_out = RunOut(
-            id=run.id,
-            status=run.status,
-            error=run.error,
-            prompt_tokens=run.prompt_tokens,
-            completion_tokens=run.completion_tokens,
-            embedding_tokens=run.embedding_tokens,
-            latency_ms=run.latency_ms,
-            started_at=run.started_at,
-            finished_at=run.finished_at,
-            steps=[RunStepOut.model_validate(step) for step in steps],
-        )
-    else:  # pragma: no cover - the run row always exists
-        run_out = RunOut(
-            id=uuid.uuid4(),
-            status="failed",
-            prompt_tokens=0,
-            completion_tokens=0,
-            latency_ms=0,
-            started_at=datetime.now(UTC),
-        )
-
-    return PlaygroundResult(answer=outcome.text, citations=outcome.citations, run=run_out)
 
 
 @router.get("/{agent_id}/quota", response_model=QuotaOut)
-async def agent_quota(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> QuotaOut:
+async def agent_quota_route(
+    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
+) -> QuotaOut:
     """The admin's own usage for this agent, shown in the playground."""
     await _agent_or_404(db, agent_id)
-    grant = await resolve_grant(db, admin.id, agent_id)
-    if grant is None:
-        return QuotaOut(messages_used_today=0, tokens_used_this_month=0)
-    return QuotaOut(**await quota.snapshot(db, admin.id, grant))
+    return await agent_quota(db, admin.id, agent_id)
 
 
 @router.get("/{agent_id}/runs", response_model=list[RunOut])
-async def agent_runs(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> list[RunOut]:
+async def agent_runs_route(
+    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
+) -> list[RunOut]:
     await _agent_or_404(db, agent_id)
-    runs = (
-        await db.scalars(
-            select(Run).where(Run.agent_id == agent_id).order_by(Run.started_at.desc()).limit(25)
-        )
-    ).all()
-    steps: list[RunStep] = []
-    if runs:
-        steps = list(
-            (
-                await db.scalars(
-                    select(RunStep)
-                    .where(RunStep.run_id.in_([r.id for r in runs]))
-                    .order_by(RunStep.created_at)
-                )
-            ).all()
-        )
-    by_run: dict[uuid.UUID, list[RunStepOut]] = {}
-    for step in steps:
-        by_run.setdefault(step.run_id, []).append(RunStepOut.model_validate(step))
-    return [
-        RunOut(
-            id=run.id,
-            status=run.status,
-            error=run.error,
-            prompt_tokens=run.prompt_tokens,
-            completion_tokens=run.completion_tokens,
-            embedding_tokens=run.embedding_tokens,
-            latency_ms=run.latency_ms,
-            started_at=run.started_at,
-            finished_at=run.finished_at,
-            steps=by_run.get(run.id, []),
-        )
-        for run in runs
-    ]
+    return await agent_runs(db, agent_id)
 
 
 @router.post("/{agent_id}/archive", response_model=AgentDetail)

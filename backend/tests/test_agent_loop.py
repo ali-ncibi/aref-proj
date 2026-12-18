@@ -205,12 +205,8 @@ async def test_runner_reports_the_step_limit_error(monkeypatch: Any) -> None:
     async def fake_get_graph(*args: Any) -> Any:
         return build_graph()
 
-    async def fake_save_step(self: Any, *args: Any, **kwargs: Any) -> None:
-        return None
-
     monkeypatch.setattr(runner_module, "build_tools", fake_build_tools)
     monkeypatch.setattr(runner_module, "get_graph", fake_get_graph)
-    monkeypatch.setattr(AgentRunner, "_save_step", fake_save_step)
 
     runner = AgentRunner(
         gateway=_FakeGateway(model),  # type: ignore[arg-type]

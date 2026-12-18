@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
 from app.core.config import settings
+from app.core.queue import enqueue_evaluation, get_pool
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import Agent, Document, EvalQuestion, EvalResult, EvalRun
 from app.schemas import (
@@ -21,7 +22,6 @@ from app.schemas import (
     EvalSelectionUpdate,
 )
 from app.services.evaluations import recover_stale_runs, stop_key
-from app.workers.queue import enqueue_evaluation, get_pool
 
 router = APIRouter(prefix="/evaluations")
 

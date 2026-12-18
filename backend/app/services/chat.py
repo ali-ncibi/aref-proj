@@ -11,12 +11,11 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.runner import AgentRunner, RunOutcome, organization_for
+from app.agents.runner import AgentRunner, RunOutcome
 from app.core.run_config import base_config
 from app.core.tenant import scoped_session_factory
 from app.db.models import (
     Agent,
-    AgentKnowledgeBase,
     AgentVersion,
     ApiKey,
     Conversation,
@@ -26,7 +25,10 @@ from app.db.models import (
 )
 from app.llm.gateway import LLMGateway
 from app.services import quota, usage
+from app.services.agent_config import scopes_for
 from app.services.grants import EffectiveGrant
+from app.services.organization import organization_for
+from app.services.runs import step_recorder
 
 log = logging.getLogger(__name__)
 
@@ -59,17 +61,6 @@ async def load_history(db: AsyncSession, conversation_id: uuid.UUID) -> list[Bas
         elif row.role == "assistant":
             history.append(AIMessage(content=row.content))
     return history
-
-
-async def scopes_for(
-    db: AsyncSession, version_id: uuid.UUID
-) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
-    rows = (
-        await db.scalars(
-            select(AgentKnowledgeBase).where(AgentKnowledgeBase.agent_version_id == version_id)
-        )
-    ).all()
-    return [(row.knowledge_base_id, row.category_id) for row in rows]
 
 
 def public_citation(item: dict[str, Any]) -> dict[str, Any]:
@@ -154,8 +145,9 @@ async def stream_events(
     organization = await organization_for(db)
     runner = AgentRunner(
         gateway=LLMGateway(db),
-        session_factory=session_factory,
+        session_factory=session_factory,  # type: ignore[arg-type]
         organization=organization,
+        on_step=step_recorder(session_factory, run.id),  # type: ignore[arg-type]
     )
     outcome = RunOutcome()
     saved = False

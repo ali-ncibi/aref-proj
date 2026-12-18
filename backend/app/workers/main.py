@@ -13,14 +13,14 @@ from arq.connections import RedisSettings
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.core.tenant import reset_scope, set_tenant
+from app.core.queue import WORKER_HEALTH_KEY, enqueue_ingest
+from app.core.tenant import reset_scope, set_tenant, tenant_ids
 from app.db.models import Document, UsageEvent
 from app.db.session import dispose_engine, get_sessionmaker
-from app.ingestion.connectors import sync_connector as run_connector_sync
+from app.services.connectors import sync_connector as run_connector_sync
 from app.services.evaluations import recover_stale_runs, run_evaluation
 from app.services.ingestion import ingest_document as run_ingest
 from app.services.quota import token_key
-from app.workers.queue import WORKER_HEALTH_KEY, enqueue_ingest, tenant_ids
 
 log = logging.getLogger(__name__)
 

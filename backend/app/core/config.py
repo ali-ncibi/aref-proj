@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     # Bootstrap
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
+    # Easy demo admin in the default organization. Set an email or password to
+    # empty to skip this seed.
+    default_admin_email: str = "admin@default.com"
+    default_admin_password: str = "admin1234"
+    default_admin_name: str = "Default admin"
 
     # Sign-in through an identity provider is set per tenant; this only holds
     # the cookie and the time the browser may wait at the provider.

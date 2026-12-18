@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 
+import app.llm.http as provider_http
 import app.llm.rerank as rerank_module
 from app.core.config import settings
 from app.llm.errors import ProviderNotConfigured, RerankError
@@ -51,9 +52,16 @@ class FakeClient:
     async def __aexit__(self, *args: Any) -> bool:
         return False
 
-    async def post(
-        self, url: str, *, headers: dict[str, str] | None = None, json: Any = None
+    async def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json: Any = None,
+        params: Any = None,
     ) -> FakeResponse:
+        assert method == "POST"
         self.calls.append({"url": url, "headers": headers or {}, "json": json})
         item = self.responses.pop(0)
         if isinstance(item, Exception):
@@ -80,13 +88,13 @@ def make_provider(**overrides: Any) -> Any:
 
 def install_http(monkeypatch: Any, responses: list[FakeResponse | Exception]) -> FakeClient:
     client = FakeClient(responses)
-    monkeypatch.setattr(rerank_module.httpx, "AsyncClient", lambda *args, **kwargs: client)
+    monkeypatch.setattr(provider_http.httpx, "AsyncClient", lambda *args, **kwargs: client)
     monkeypatch.setattr(rerank_module, "decrypt_secret", lambda _value: "test-key")
 
     async def no_sleep(_seconds: float) -> None:
         return None
 
-    monkeypatch.setattr(rerank_module.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(provider_http.asyncio, "sleep", no_sleep)
     return client
 
 

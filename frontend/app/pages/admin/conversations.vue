@@ -33,16 +33,18 @@ const opening = ref('')
 const documents = ref<DocumentRow[]>([])
 const questionOpen = ref(false)
 const questionBusy = ref(false)
+// Reka Select forbids an empty string item value, so use a sentinel for "none".
+const NO_DOCUMENT = '__none__'
 const questionDraft = reactive({
   agentId: '',
   lang: 'en' as 'en' | 'fr',
   text: '',
   reference: '',
-  expectedDocumentId: '',
+  expectedDocumentId: NO_DOCUMENT,
   expectAbsent: false,
 })
 const documentItems = computed(() => [
-  { label: 'No expected document', value: '' },
+  { label: 'No expected document', value: NO_DOCUMENT },
   ...documents.value.map((doc) => ({ label: doc.title, value: doc.id })),
 ])
 
@@ -131,7 +133,7 @@ async function openQuestionModal(message: ChatMessage, index: number) {
   questionDraft.reference = ''
   questionDraft.expectedDocumentId = documents.value.some((doc) => doc.id === citedDocument)
     ? citedDocument
-    : ''
+    : NO_DOCUMENT
   questionDraft.expectAbsent = false
   questionOpen.value = true
 }
@@ -148,7 +150,10 @@ async function createQuestion() {
         lang: questionDraft.lang,
         text,
         reference_answer: questionDraft.reference.trim(),
-        expected_document_id: questionDraft.expectedDocumentId || null,
+        expected_document_id:
+          questionDraft.expectedDocumentId && questionDraft.expectedDocumentId !== NO_DOCUMENT
+            ? questionDraft.expectedDocumentId
+            : null,
         expect_absent: questionDraft.expectAbsent,
       },
     })

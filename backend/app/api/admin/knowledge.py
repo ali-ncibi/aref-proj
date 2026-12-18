@@ -7,9 +7,9 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, sta
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.queue import enqueue_ingest
 from app.core.rbac import AdminUser, DbSession
 from app.db.models import Category, Document, KnowledgeBase
-from app.ingestion.connectors import content_hash
 from app.schemas import (
     CategoryCreate,
     CategoryOut,
@@ -18,15 +18,15 @@ from app.schemas import (
     KnowledgeBaseOut,
     ReindexOut,
 )
+from app.services.connectors import content_hash
+from app.services.documents import queue_reindex
 from app.services.ingest_progress import read_many, to_progress
-from app.services.ingestion import queue_reindex
 from app.services.storage import Storage, document_key
 from app.services.tenant_limits import (
     TenantLimitReached,
     check_knowledge_base_room,
     check_storage,
 )
-from app.workers.queue import enqueue_ingest
 
 router = APIRouter()
 

@@ -8,15 +8,14 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.tenant import open_row_scope, scoped_session
 from app.db.models import Chunk, Document
 from app.ingestion.chunkers import split
 from app.ingestion.parsers import parse
-from app.llm.embeddings import embed_texts
 from app.llm.gateway import LLMGateway
 from app.services import ingest_progress, pdf_preview
 from app.services import usage as usage_service
 from app.services.storage import Storage
-from app.workers.queue import enqueue_ingest, open_row_scope, scoped_session
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +82,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
             embedding_tokens = 0
             for start in range(0, len(pieces), settings.embed_batch):
                 batch = [text for _, text in pieces[start : start + settings.embed_batch]]
-                result = await embed_texts(provider, batch)
+                result = await gateway.embed(provider, batch)
                 vectors.extend(result.vectors)
                 embedding_tokens += result.tokens
                 progress.update(
@@ -114,22 +113,6 @@ async def ingest_document(document_id: uuid.UUID) -> None:
                 document.error = str(exc)[:1000]
                 await db.commit()
             log.warning("document %s failed: %s", document_id, exc)
-
-
-async def queue_reindex(db: AsyncSession, documents: list[Document]) -> int:
-    """Mark documents pending and queue one ingest job each."""
-    ids = []
-    for document in documents:
-        document.status = "pending"
-        document.error = None
-        ids.append(document.id)
-    await db.commit()
-    queued = 0
-    for document_id in ids:
-        # A document that already waits for a job is not queued twice.
-        if await enqueue_ingest(document_id):
-            queued += 1
-    return queued
 
 
 async def _replace_chunks(

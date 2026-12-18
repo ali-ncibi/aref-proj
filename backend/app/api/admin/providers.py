@@ -4,12 +4,9 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.agents.tools.web_search import run_web_search
 from app.core.rbac import AdminUser, DbSession
 from app.core.security import encrypt_secret
 from app.db.models import ProviderConfig
-from app.llm.gateway import LLMGateway
-from app.llm.rerank import rerank
 from app.llm.vendors import (
     KIND_LABELS,
     PROVIDER_KINDS,
@@ -18,7 +15,11 @@ from app.llm.vendors import (
     vendor_specs,
 )
 from app.schemas import ProviderKindOut, ProviderOut, ProviderUpdate, ProviderVendorOut
-from app.services.providers import clear_provider_values, ensure_provider_rows
+from app.services.providers import (
+    clear_provider_values,
+    ensure_provider_rows,
+)
+from app.services.providers import test_provider as probe_provider
 
 router = APIRouter()
 
@@ -140,25 +141,4 @@ async def test_provider(
     provider_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> dict:
     provider = await _provider_or_404(db, provider_id)
-    gateway = LLMGateway(db)
-    try:
-        if provider.kind == "embedding":
-            vector = await gateway.embeddings_for(provider)
-            return {"ok": True, "detail": f"Embedding size: {len(vector)}"}
-        if provider.kind == "llm":
-            model = await gateway.chat_model_for(provider)
-            response = await model.ainvoke("Reply with the single word OK.")
-            return {"ok": True, "detail": str(response.content)[:200]}
-        if provider.kind == "web_search":
-            results = await run_web_search(provider, "aref connectivity test", max_results=1)
-            return {"ok": True, "detail": f"Search returned {len(results)} results."}
-        if provider.kind == "reranker":
-            ranking = await rerank(
-                provider,
-                "aref connectivity test",
-                ["aref connectivity test document", "another document"],
-            )
-            return {"ok": True, "detail": f"Reranker returned {len(ranking)} scores."}
-        return {"ok": False, "detail": "Unknown provider kind."}
-    except Exception as exc:
-        return {"ok": False, "detail": str(exc)[:500]}
+    return await probe_provider(db, provider)

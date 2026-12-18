@@ -1,4 +1,4 @@
-from app.agents.tools.rag import _bm25_query
+from app.agents.retrieval import _bm25_query
 from app.core.config import settings
 
 

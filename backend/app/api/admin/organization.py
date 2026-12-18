@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.agents.runner import organization_block
 from app.core.rbac import AdminUser, DbSession
 from app.core.tenant import current_tenant
 from app.db.models import Tenant
 from app.schemas import OrganizationOut, OrganizationUpdate
 from app.services.audit import record
+from app.services.organization import organization_block
 
 router = APIRouter()
 

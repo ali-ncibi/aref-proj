@@ -50,6 +50,23 @@ class Storage:
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._client.delete_object, Bucket=self.bucket, Key=key)
 
+    async def delete_prefix(self, prefix: str) -> int:
+        """Remove every object under one prefix and return the count."""
+
+        def _run() -> int:
+            removed = 0
+            paginator = self._client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+                keys = [{"Key": item["Key"]} for item in page.get("Contents", [])]
+                if keys:
+                    self._client.delete_objects(
+                        Bucket=self.bucket, Delete={"Objects": keys}
+                    )
+                    removed += len(keys)
+            return removed
+
+        return await asyncio.to_thread(_run)
+
     def stream(self, key: str) -> tuple[object, int]:
         """Return the S3 body and size. Used by the authenticated file endpoint."""
         obj = self._client.get_object(Bucket=self.bucket, Key=key)

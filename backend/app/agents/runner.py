@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,18 +17,18 @@ from langchain_core.messages import (
 from langgraph.errors import GraphRecursionError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.agents.citations import pick_citations
 from app.agents.graph import get_graph, recursion_limit_for
-from app.agents.language import detect_language, language_rule
+from app.agents.prompt import prompt_for
 from app.agents.registry import build_tools
-from app.agents.tools.base import SYSTEM_DEFAULT, ToolContext
-from app.core.config import settings
-from app.core.tenant import current_tenant
-from app.db.models import AgentVersion, RunStep, Tenant
-from app.llm.embeddings import embed_texts
+from app.agents.tools.base import ToolContext
+from app.db.models import AgentVersion
 from app.llm.errors import ProviderNotConfigured, RerankError
 from app.llm.gateway import LLMGateway
 
 log = logging.getLogger(__name__)
+
+StepCallback = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 @dataclass
@@ -73,55 +71,6 @@ def was_truncated(message: Any) -> bool:
     return str(meta.get("finish_reason") or "").lower() in {"length", "max_tokens"}
 
 
-# A source number has at most the digits of CITATION_MAX_NUMBER (999 by default).
-CITATION_DIGITS = rf"\d{{1,{len(str(settings.citation_max_number))}}}"
-CITATION_GROUP = re.compile(
-    rf"\[\s*({CITATION_DIGITS}(?:\s*[,;]\s*{CITATION_DIGITS})*)\s*\]"
-)
-
-
-def cited_numbers(text: str) -> set[int]:
-    """Read [1], [1, 2] and [1;2] the same way."""
-    numbers: set[int] = set()
-    for group in CITATION_GROUP.findall(text):
-        numbers.update(int(number) for number in re.findall(CITATION_DIGITS, group))
-    return numbers
-
-
-def organization_block(name: str, description: str) -> str:
-    """The organization profile that every agent reads."""
-    lines: list[str] = []
-    if name.strip():
-        lines.append(f"Organization: {name.strip()}")
-    if description.strip():
-        lines.append(f"Organization description: {description.strip()}")
-    return "\n".join(lines)
-
-
-async def organization_for(db: AsyncSession) -> str:
-    """The organization profile of the current tenant, read on the caller's session."""
-    tenant_id = current_tenant()
-    if tenant_id is None:
-        return ""
-    tenant = await db.get(Tenant, tenant_id)
-    if tenant is None:
-        return ""
-    return organization_block(tenant.name, tenant.description)
-
-
-def prompt_for(prompt: str | None, question: str, organization: str = "") -> str:
-    """Add the organization profile, then the language rule last.
-
-    The last line is what the model reads just before it writes, so the
-    language rule stays at the end.
-    """
-    parts = [(prompt or SYSTEM_DEFAULT).strip()]
-    if organization.strip():
-        parts.append(organization.strip())
-    parts.append(language_rule(detect_language(question)))
-    return "\n\n".join(parts)
-
-
 def _fail(outcome: RunOutcome, message: str, code: str) -> dict[str, Any]:
     outcome.error = message
     outcome.error_code = code
@@ -137,14 +86,15 @@ class AgentRunner:
         gateway: LLMGateway,
         session_factory: async_sessionmaker[AsyncSession],
         organization: str,
+        on_step: StepCallback | None = None,
     ) -> None:
         self.gateway = gateway
         self.session_factory = session_factory
         self.organization = organization
+        self.on_step = on_step
 
-    async def _save_step(
+    async def _emit_step(
         self,
-        run_id: uuid.UUID,
         *,
         kind: str,
         name: str,
@@ -153,19 +103,18 @@ class AgentRunner:
         latency_ms: int,
         tokens: int,
     ) -> None:
-        async with self.session_factory() as db:
-            db.add(
-                RunStep(
-                    run_id=run_id,
-                    kind=kind,
-                    name=name,
-                    input=payload,
-                    output=output[:20000],
-                    latency_ms=latency_ms,
-                    tokens=tokens,
-                )
-            )
-            await db.commit()
+        if self.on_step is None:
+            return
+        await self.on_step(
+            {
+                "kind": kind,
+                "name": name,
+                "payload": payload,
+                "output": output,
+                "latency_ms": latency_ms,
+                "tokens": tokens,
+            }
+        )
 
     async def stream(
         self,
@@ -266,8 +215,7 @@ class AgentRunner:
                                         "args": call.get("args") or {},
                                     },
                                 }
-                            await self._save_step(
-                                run_id,
+                            await self._emit_step(
                                 kind="llm",
                                 name=str(version.model or "llm"),
                                 payload={"tool_calls": message.tool_calls or []},
@@ -287,8 +235,7 @@ class AgentRunner:
                                     "preview": str(message.content)[:400],
                                 },
                             }
-                            await self._save_step(
-                                run_id,
+                            await self._emit_step(
                                 kind="tool",
                                 name=message.name or "tool",
                                 payload={},
@@ -298,26 +245,7 @@ class AgentRunner:
                             )
 
             # Cite only the passages the answer refers to by number.
-            used = cited_numbers(outcome.text)
-            picked: list[dict[str, Any]] = []
-            seen: set[tuple[str, Any]] = set()
-            for item in ctx.candidates:
-                if item["index"] not in used:
-                    continue
-                key = (item["document_id"], item["page"])
-                if key in seen:
-                    continue
-                seen.add(key)
-                picked.append(
-                    {
-                        "document_id": item["document_id"],
-                        "title": item["title"],
-                        "page": item["page"],
-                        "snippet": item["snippet"],
-                        "number": item["index"],
-                        "boxes": item.get("boxes") or [],
-                    }
-                )
+            picked = pick_citations(ctx.candidates, outcome.text)
             outcome.citations = picked
             if picked:
                 yield {"event": "citations", "data": {"items": picked}}
@@ -357,12 +285,8 @@ class AgentRunner:
     def _embedder(self, outcome: RunOutcome):
         async def embed(text: str) -> list[float]:
             provider = await self.gateway.provider("embedding")
-            result = await embed_texts(provider, [text])
+            result = await self.gateway.embed(provider, [text])
             outcome.embedding_tokens += result.tokens
             return result.vectors[0]
 
         return embed
-
-
-def json_args(args: dict[str, Any]) -> str:
-    return json.dumps(args, default=str, ensure_ascii=False)

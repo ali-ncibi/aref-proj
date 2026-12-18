@@ -1,6 +1,6 @@
 import uuid
 
-from app.workers import queue
+from app.core import queue
 
 
 class FakePool:

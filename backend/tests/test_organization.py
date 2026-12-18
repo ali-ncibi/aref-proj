@@ -6,12 +6,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from app.agents import runner as runner_module
-from app.agents.runner import organization_for, prompt_for
+from app.agents.prompt import prompt_for
 from app.api.admin import organization as organization_api
 from app.db.models import Tenant
 from app.schemas import OrganizationUpdate
 from app.services import audit as audit_module
+from app.services import organization as organization_module
+from app.services.organization import organization_for
 
 
 class _FakeDb:
@@ -38,14 +39,14 @@ async def test_organization_for_builds_the_block_from_the_current_tenant(
 ) -> None:
     tenant_id = uuid.uuid4()
     tenant = Tenant(id=tenant_id, slug="acme", name="Acme", description="Makes widgets.")
-    monkeypatch.setattr(runner_module, "current_tenant", lambda: tenant_id)
+    monkeypatch.setattr(organization_module, "current_tenant", lambda: tenant_id)
     assert await organization_for(_FakeDb(tenant)) == (  # type: ignore[arg-type]
         "Organization: Acme\nOrganization description: Makes widgets."
     )
 
 
 async def test_organization_for_is_empty_without_a_tenant(monkeypatch) -> None:
-    monkeypatch.setattr(runner_module, "current_tenant", lambda: None)
+    monkeypatch.setattr(organization_module, "current_tenant", lambda: None)
     assert await organization_for(_FakeDb(None)) == ""  # type: ignore[arg-type]
 
 
@@ -53,7 +54,7 @@ def _env(monkeypatch) -> tuple[Tenant, _FakeDb, SimpleNamespace]:
     tenant_id = uuid.uuid4()
     tenant = Tenant(id=tenant_id, slug="acme", name="Acme", description="Old text")
     monkeypatch.setattr(organization_api, "current_tenant", lambda: tenant_id)
-    monkeypatch.setattr(runner_module, "current_tenant", lambda: tenant_id)
+    monkeypatch.setattr(organization_module, "current_tenant", lambda: tenant_id)
     monkeypatch.setattr(audit_module, "current_tenant", lambda: tenant_id)
     admin = SimpleNamespace(email="admin@acme.com", id=uuid.uuid4())
     return tenant, _FakeDb(tenant), admin

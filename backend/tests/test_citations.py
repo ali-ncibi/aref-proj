@@ -1,4 +1,4 @@
-from app.agents.runner import cited_numbers
+from app.agents.citations import cited_numbers
 
 
 def test_one_number_in_one_bracket() -> None:

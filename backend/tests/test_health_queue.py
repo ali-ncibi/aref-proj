@@ -1,4 +1,4 @@
-from app.api.admin.health import queue_state
+from app.services.health import queue_state
 
 
 def test_an_empty_queue_is_healthy() -> None:

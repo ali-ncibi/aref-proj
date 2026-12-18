@@ -1,0 +1,19 @@
+{$SITE_ADDRESS:http://localhost} {
+	encode zstd gzip
+
+	# Streaming chat: no buffering, long timeouts, or tokens arrive in bursts.
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+			transport http {
+				read_timeout {$STREAM_TIMEOUT:600s}
+				write_timeout {$STREAM_TIMEOUT:600s}
+			}
+		}
+	}
+
+	# Nuxt dev server serves the UI and its hot-reload WebSocket.
+	handle {
+		reverse_proxy ui:3000
+	}
+}

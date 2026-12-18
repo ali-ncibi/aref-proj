@@ -1,52 +1,22 @@
-"""Vendor rerank adapters.
-
-The reranker row in Admin -> Providers is the only source of the vendor, URL,
-model, key, custom headers and call pacing. A call retries, then raises
-RerankError so the run fails; it never falls back to another ranking or to env.
-"""
+"""Vendor rerank adapters through the shared provider transport."""
 
 from __future__ import annotations
 
-import asyncio
-import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
-
-import httpx
 
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
+from app.llm import http as provider_http
 from app.llm.errors import ProviderNotConfigured, RerankError
+from app.llm.http import ProviderHttpError
 from app.llm.vendors import (
     SECRET_HEADER_NAMES,
     ProviderSnapshot,
     require_provider_configured,
 )
-
-
-@dataclass
-class _Pacer:
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    next_call_at: float = 0.0
-
-
-# Each provider row has its own gate, so one tenant's trial key cannot delay another.
-_pacers: dict[str, _Pacer] = {}
-
-
-def _pacer_for(provider: Any) -> _Pacer:
-    ident = str(getattr(provider, "id", "") or "")
-    key = ident or "|".join(
-        str(getattr(provider, name, "") or "")
-        for name in ("kind", "vendor", "base_url", "model")
-    )
-    pacer = _pacers.get(key)
-    if pacer is None:
-        pacer = _Pacer()
-        _pacers[key] = pacer
-    return pacer
 
 
 @dataclass(frozen=True)
@@ -179,7 +149,7 @@ def _jev_parse(data: dict[str, Any], indices: tuple[int, ...]) -> list[tuple[int
             or isinstance(score, bool)
             or not 0 <= score <= 1
         ):
-            raise RerankError("Jev rerank returned an invalid score.")
+            raise RerankError("Jev rerank returned an invalid answer.")
         ranked.append((index, float(score)))
     return ranked
 
@@ -213,14 +183,14 @@ def _headers(provider: Any) -> dict[str, str]:
     return headers
 
 
-def _retry_delay(response: httpx.Response, attempt: int, interval: float) -> float:
-    header = response.headers.get("retry-after", "").strip()
-    if header:
-        try:
-            return max(0.0, float(header))
-        except ValueError:
-            pass
-    return max(2.0, interval) * (attempt + 1)
+def _pacer_key(provider: Any) -> str:
+    ident = str(getattr(provider, "id", "") or "")
+    if ident:
+        return ident
+    return "|".join(
+        str(getattr(provider, name, "") or "")
+        for name in ("kind", "vendor", "base_url", "model")
+    )
 
 
 async def rerank(
@@ -240,52 +210,35 @@ async def rerank(
     extra = provider.extra if isinstance(provider.extra, dict) else {}
     interval = max(0.0, float(extra.get("min_interval") or 0.0))
     attempts = max(1, settings.rag_rerank_max_retries + 1)
-    pacer = _pacer_for(provider)
+    pacer = provider_http.pacer_for(_pacer_key(provider), interval)
     ranked: list[tuple[int, float]] = []
 
-    async with pacer.lock:
-        async with httpx.AsyncClient(
-            timeout=settings.rag_rerank_timeout, proxy=settings.outbound_proxy or None
-        ) as client:
+    async with pacer:
+        async with provider_http.provider_client(settings.rag_rerank_timeout) as client:
             for request in requests:
-                for attempt in range(attempts):
-                    wait = pacer.next_call_at - time.monotonic()
-                    if wait > 0:
-                        await asyncio.sleep(wait)
-                    pacer.next_call_at = time.monotonic() + interval
-                    try:
-                        response = await client.post(
-                            request.url, headers=headers, json=request.payload
-                        )
-                    except httpx.HTTPError as exc:
-                        if attempt + 1 < attempts:
-                            pacer.next_call_at = max(
-                                pacer.next_call_at,
-                                time.monotonic() + max(2.0, interval) * (attempt + 1),
-                            )
-                            continue
+                try:
+                    data = await provider_http.request_json(
+                        client,
+                        "POST",
+                        request.url,
+                        headers=headers,
+                        json=request.payload,
+                        attempts=attempts,
+                        base_delay=interval,
+                        pacer=pacer,
+                    )
+                except ProviderHttpError as exc:
+                    if exc.kind == "network":
                         raise RerankError(
                             f"The reranker provider could not be reached: {exc}"
                         ) from exc
-
-                    retryable = response.status_code == 429 or response.status_code >= 500
-                    if retryable and attempt + 1 < attempts:
-                        delay = _retry_delay(response, attempt, interval)
-                        pacer.next_call_at = max(pacer.next_call_at, time.monotonic() + delay)
-                        continue
-                    if response.status_code >= 400:
-                        raise RerankError(
-                            f"The reranker provider returned {response.status_code}: "
-                            f"{response.text[:200]}"
-                        )
-                    try:
-                        data = response.json()
-                    except ValueError as exc:
+                    if exc.kind == "json":
                         raise RerankError(
                             "The reranker provider returned invalid JSON."
                         ) from exc
-                    ranked.extend(adapter.parse(data, request.indices))
-                    break
-                else:
-                    raise RerankError("The reranker provider failed after retrying.")
+                    raise RerankError(
+                        f"The reranker provider returned {exc.status_code}: "
+                        f"{exc.text[:200]}"
+                    ) from exc
+                ranked.extend(adapter.parse(data, request.indices))
     return ranked

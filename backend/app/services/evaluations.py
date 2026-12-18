@@ -16,9 +16,10 @@ from arq.connections import ArqRedis
 from langchain_core.messages import HumanMessage, SystemMessage
 from sqlalchemy import select
 
-from app.agents.runner import AgentRunner, RunOutcome, organization_for
+from app.agents.runner import AgentRunner, RunOutcome
 from app.core.config import settings
 from app.core.run_config import evaluation_config
+from app.core.tenant import open_row_scope, scoped_session, scoped_session_factory
 from app.db.models import (
     Agent,
     AgentVersion,
@@ -28,11 +29,11 @@ from app.db.models import (
     Run,
     User,
 )
-from app.db.session import get_sessionmaker
 from app.llm.gateway import LLMGateway
 from app.services import usage
-from app.services.chat import scopes_for
-from app.workers.queue import open_row_scope, scoped_session
+from app.services.agent_config import scopes_for
+from app.services.organization import organization_for
+from app.services.runs import step_recorder
 
 log = logging.getLogger(__name__)
 
@@ -358,13 +359,13 @@ def _rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
     """Run the selected questions one by one. Safe to call once per run."""
-    session_factory = get_sessionmaker()
     async with scoped_session() as db:
         run = await open_row_scope(db, EvalRun, run_id)
         if run is None or run.status != "running":
             return
         # Every later session names this tenant, because the job has no request.
         tenant_id = run.tenant_id
+        session_factory = scoped_session_factory(tenant_id)
         organization = await organization_for(db)
         agent = await db.get(Agent, run.agent_id)
         version = await db.scalar(
@@ -447,11 +448,6 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
         score_reason = ""
         try:
             async with scoped_session(tenant_id) as db:
-                runner = AgentRunner(
-                    gateway=LLMGateway(db),
-                    session_factory=session_factory,
-                    organization=organization,
-                )
                 history_run = Run(
                     user_id=user_id,
                     agent_id=agent_id,
@@ -463,6 +459,12 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                 await db.commit()
                 await db.refresh(history_run)
                 history_run_id = history_run.id
+                runner = AgentRunner(
+                    gateway=LLMGateway(db),
+                    session_factory=session_factory,  # type: ignore[arg-type]
+                    organization=organization,
+                    on_step=step_recorder(session_factory, history_run_id),  # type: ignore[arg-type]
+                )
 
                 async for _event in runner.stream(
                     run_id=history_run_id,

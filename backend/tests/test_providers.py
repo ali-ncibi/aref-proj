@@ -3,8 +3,7 @@ from typing import Any
 
 import pytest
 
-import app.agents.tools.web_search as web_search_module
-from app.agents.tools.web_search import run_web_search
+import app.llm.web_search as web_search_module
 from app.llm.errors import ProviderNotConfigured
 from app.llm.vendors import (
     PROVIDER_KINDS,
@@ -14,6 +13,7 @@ from app.llm.vendors import (
     snapshot_provider,
     vendor_specs,
 )
+from app.llm.web_search import run_web_search
 
 
 def make_provider(**overrides: Any) -> Any:

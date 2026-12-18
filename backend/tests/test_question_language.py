@@ -4,7 +4,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.graph import _agent_node
 from app.agents.language import detect_language, language_rule
-from app.agents.runner import organization_block, prompt_for
+from app.agents.prompt import organization_block, prompt_for
 
 BASE = (
     "You are the Northwind Coffee Roasters support assistant. "

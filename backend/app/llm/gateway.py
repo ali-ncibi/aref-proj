@@ -1,4 +1,4 @@
-"""LLM gateway: builds LangChain model objects from the tenant's provider rows."""
+"""LLM gateway: one access point for every provider call."""
 
 from __future__ import annotations
 
@@ -9,9 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.db.models import ProviderConfig
-from app.llm.embeddings import embed_texts
+from app.llm.embeddings import EmbeddingResult, embed_texts
 from app.llm.errors import ProviderNotConfigured
-from app.llm.vendors import require_provider_configured
+from app.llm.rerank import rerank
+from app.llm.vendors import ProviderSnapshot, require_provider_configured
+from app.llm.web_search import Result as SearchResult
+from app.llm.web_search import run_web_search
+
+ProviderLike = ProviderConfig | ProviderSnapshot | None
 
 
 class LLMGateway:
@@ -68,6 +73,21 @@ class LLMGateway:
             stream_usage=True,
         )
 
+    async def embed(self, provider: ProviderLike, texts: list[str]) -> EmbeddingResult:
+        require_provider_configured(provider, "embedding")
+        assert provider is not None
+        return await embed_texts(provider, texts)
+
     async def embeddings_for(self, provider: ProviderConfig) -> list[float]:
-        result = await embed_texts(provider, ["aref connectivity test"])
+        result = await self.embed(provider, ["aref connectivity test"])
         return result.vectors[0]
+
+    async def rerank(
+        self, provider: ProviderLike, query: str, documents: list[str]
+    ) -> list[tuple[int, float]]:
+        return await rerank(provider, query, documents)
+
+    async def web_search(
+        self, provider: ProviderLike, query: str, max_results: int = 5
+    ) -> list[SearchResult]:
+        return await run_web_search(provider, query, max_results)

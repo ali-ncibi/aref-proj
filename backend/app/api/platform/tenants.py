@@ -6,18 +6,13 @@ database scope, so these queries read across tenants on purpose.
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 
-import boto3
-from botocore.config import Config
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.graph import delete_threads
-from app.api.admin.health import system_health
 from app.api.platform.schemas import (
     PurgeRequest,
     TenantAdminCreate,
@@ -28,13 +23,10 @@ from app.api.platform.schemas import (
     TenantOut,
     TenantUpdate,
 )
-from app.core.config import settings
 from app.core.rbac import DbSession, PlatformUser
-from app.core.redis import get_redis
 from app.core.security import encrypt_secret, hash_password
 from app.db.models import (
     Agent,
-    Conversation,
     Document,
     KnowledgeBase,
     Tenant,
@@ -44,7 +36,9 @@ from app.db.models import (
 from app.llm.vendors import PROVIDER_KINDS
 from app.schemas import AdminHealthOut
 from app.services.audit import record
+from app.services.health import system_health
 from app.services.providers import new_provider_row
+from app.services.tenants import purge_tenant_data
 
 router = APIRouter(prefix="/platform", tags=["platform"])
 
@@ -152,45 +146,6 @@ async def _counts_by_tenant(db: AsyncSession) -> dict[uuid.UUID, TenantCounts]:
             counts.documents = int(count)
             counts.storage_bytes = int(size)
     return found
-
-
-def _s3():
-    return boto3.client(
-        "s3",
-        endpoint_url=settings.s3_endpoint,
-        aws_access_key_id=settings.s3_access_key,
-        aws_secret_access_key=settings.s3_secret_key,
-        region_name=settings.s3_region,
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-    )
-
-
-def _purge_objects(tenant_id: uuid.UUID) -> int:
-    """Remove every stored file of one tenant. Blocking: call in a thread."""
-    client = _s3()
-    removed = 0
-    paginator = client.get_paginator("list_objects_v2")
-    for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=f"tenants/{tenant_id}/"):
-        keys = [{"Key": item["Key"]} for item in page.get("Contents", [])]
-        if keys:
-            client.delete_objects(Bucket=settings.s3_bucket, Delete={"Objects": keys})
-            removed += len(keys)
-    return removed
-
-
-async def _purge_redis(patterns: list[str]) -> int:
-    redis = get_redis()
-    removed = 0
-    for pattern in patterns:
-        cursor = 0
-        while True:
-            cursor, keys = await redis.scan(cursor=cursor, match=pattern, count=500)
-            if keys:
-                removed += len(keys)
-                await redis.delete(*keys)
-            if cursor == 0:
-                break
-    return removed
 
 
 @router.get("/tenants", response_model=list[TenantOut])
@@ -386,43 +341,15 @@ async def purge_tenant(
     if not body.confirm:
         raise _bad("confirm_required", "Send confirm=true to delete this tenant and its data.")
     name = tenant.name
-    user_ids = list(await db.scalars(select(User.id).where(User.tenant_id == tenant_id)))
-    document_ids = list(
-        await db.scalars(select(Document.id).where(Document.tenant_id == tenant_id))
-    )
-    conversation_ids = list(
-        await db.scalars(select(Conversation.id).where(Conversation.tenant_id == tenant_id))
-    )
-    patterns = [f"tenant:{tenant_id}:*"]
-    patterns += [f"quota:{tenant_id}:pub:*", f"ratelimit:{tenant_id}:pub:*"]
-    patterns += [f"quota:msg:{item}:*" for item in user_ids]
-    patterns += [f"quota:tokens:{item}:*" for item in user_ids]
-    patterns += [f"ingest:progress:{item}" for item in document_ids]
-    files = await asyncio.to_thread(_purge_objects, tenant_id)
-    keys = await _purge_redis(patterns)
-    await db.delete(tenant)
-    await record(
-        db,
-        user.email,
-        "tenant.purged",
-        name,
-        f"{len(user_ids)} users, {len(document_ids)} documents, {files} files, {keys} cached keys.",
-    )
-    await db.commit()
-    await delete_threads(conversation_ids)
+    removed = await purge_tenant_data(db, tenant, user.email)
     return {
         "ok": True,
         "tenant": {"id": str(tenant_id), "name": name},
-        "removed": {
-            "users": len(user_ids),
-            "documents": len(document_ids),
-            "files": files,
-            "cached_keys": keys,
-        },
+        "removed": removed,
     }
 
 
 @router.get("/health", response_model=AdminHealthOut)
 async def platform_health(user: PlatformUser, db: DbSession) -> AdminHealthOut:
     """The service checks, for the platform console only."""
-    return await system_health(user, db)
+    return await system_health(db)

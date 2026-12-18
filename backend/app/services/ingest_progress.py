@@ -17,9 +17,9 @@ from datetime import datetime
 from typing import Any
 
 from app.core.config import settings
+from app.core.queue import get_pool
 from app.core.tenant import current_tenant
 from app.schemas import DocumentProgress
-from app.workers.queue import get_pool
 
 log = logging.getLogger(__name__)
 

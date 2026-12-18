@@ -2,16 +2,28 @@
 
 use_default_settings:
   engines:
-    # General web engines only, so company queries get clean English hits.
+    # General web engines only. Keep the engines that answer without blocks.
     keep_only:
-      - duckduckgo
-      - google
+      - brave
+      - mojeek
+      - startpage
       - wikipedia
+      - yahoo
 
 engines:
-  # Google ships disabled; re-enable it for the kept set above.
-  - name: google
+  - name: brave
     disabled: false
+  - name: mojeek
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: yahoo
+    disabled: false
+
+outgoing:
+  # Some public engines answer slower than the 3 second default.
+  request_timeout: 10.0
+  max_request_timeout: 20.0
 
 server:
   # The app calls /search directly, so the bot limiter is not wanted here.

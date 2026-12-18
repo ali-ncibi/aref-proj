@@ -47,9 +47,11 @@ const PAGE_RUNS = useRuntimeConfig().public.pageSize
 const PAGE_RESULTS = useRuntimeConfig().public.pageSize
 const POLL_MS = useRuntimeConfig().public.pollInterval
 
+// Reka Select forbids an empty string item value, so use a sentinel for "none".
+const NO_DOCUMENT = '__none__'
 const agentItems = computed(() => agents.value.map((agent) => ({ label: agent.name, value: agent.id })))
 const documentItems = computed(() => [
-  { label: 'No expected document', value: '' },
+  { label: 'No expected document', value: NO_DOCUMENT },
   ...documents.value.map((doc) => ({ label: doc.title, value: doc.id })),
 ])
 const selectedCount = computed(() => questions.value.filter((q) => q.selected).length)
@@ -214,7 +216,9 @@ async function toggleQuestion(question: EvalQuestion, selected: boolean) {
 }
 
 async function setExpected(question: EvalQuestion, value: string) {
-  await patchQuestion(question, { expected_document_id: value || null })
+  await patchQuestion(question, {
+    expected_document_id: value && value !== NO_DOCUMENT ? value : null,
+  })
 }
 
 async function setAbsent(question: EvalQuestion, value: boolean) {
@@ -667,12 +671,14 @@ onUnmounted(stopPolling)
                       @blur="saveCompany(question)"
                     />
                     <USelect
-                      :model-value="question.expected_document_id ?? ''"
+                      :model-value="question.expected_document_id || NO_DOCUMENT"
                       :items="documentItems"
                       size="xs"
                       class="w-64"
                       placeholder="Expected document"
-                      @update:model-value="(value) => setExpected(question, String(value ?? ''))"
+                      @update:model-value="
+                        (value) => setExpected(question, String(value ?? NO_DOCUMENT))
+                      "
                     />
                     <UTextarea
                       v-model="question.reference_answer"

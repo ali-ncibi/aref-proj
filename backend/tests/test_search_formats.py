@@ -1,6 +1,6 @@
 """Each search vendor maps its reply to title, url and content."""
 
-from app.agents.tools.web_search import (
+from app.llm.web_search import (
     _parse_brave,
     _parse_searxng,
     _parse_serper,

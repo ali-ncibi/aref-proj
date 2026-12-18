@@ -13,8 +13,9 @@ from app.core.config import settings
 from app.core.public_cors import PublicCorsMiddleware
 from app.core.security import hash_password
 from app.core.tenant import reset_scope, set_platform
-from app.db.models import User
+from app.db.models import Tenant, TenantDomain, User
 from app.db.session import dispose_engine, get_sessionmaker
+from app.services.demo_seed import seed_demo_default
 from app.services.storage import Storage
 from app.workers.queue import close_pool
 
@@ -64,6 +65,71 @@ async def bootstrap_admin() -> None:
             await reset_scope(db)
 
 
+async def bootstrap_default_admin() -> None:
+    """Create an easy admin account in the default organization on startup."""
+    if not settings.default_admin_email or not settings.default_admin_password:
+        return
+    email = settings.default_admin_email.strip().lower()
+    if "@" not in email:
+        log.warning("default admin email is not valid: %s", email)
+        return
+    async with get_sessionmaker()() as db:
+        try:
+            await set_platform(db)
+            tenant = await db.scalar(select(Tenant).where(Tenant.slug == "default"))
+            if tenant is None:
+                tenant = Tenant(slug="default", name="Default", status="active")
+                db.add(tenant)
+                await db.flush()
+            elif tenant.status != "active":
+                tenant.status = "active"
+                await db.flush()
+
+            domain = email.rsplit("@", 1)[-1]
+            owner = await db.scalar(
+                select(TenantDomain).where(TenantDomain.domain == domain)
+            )
+            if owner is None:
+                db.add(TenantDomain(tenant_id=tenant.id, domain=domain))
+            elif owner.tenant_id != tenant.id:
+                log.warning(
+                    "default admin domain %s belongs to another organization", domain
+                )
+
+            admin = await db.scalar(
+                select(User).where(
+                    User.tenant_id == tenant.id,
+                    func.lower(User.email) == email,
+                )
+            )
+            if admin is None:
+                db.add(
+                    User(
+                        tenant_id=tenant.id,
+                        email=email,
+                        name=settings.default_admin_name,
+                        role="admin",
+                        is_active=True,
+                        is_platform_admin=False,
+                        password_hash=hash_password(settings.default_admin_password),
+                    )
+                )
+                log.info("created default organization admin %s", email)
+            else:
+                changed = False
+                if admin.role != "admin":
+                    admin.role = "admin"
+                    changed = True
+                if not admin.is_active:
+                    admin.is_active = True
+                    changed = True
+                if changed:
+                    log.info("updated default organization admin %s", email)
+            await db.commit()
+        finally:
+            await reset_scope(db)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_checkpointer()
@@ -72,6 +138,8 @@ async def lifespan(app: FastAPI):
     except Exception as exc:  # the object store may come up after the API
         log.warning("could not prepare the S3 bucket: %s", exc)
     await bootstrap_admin()
+    await bootstrap_default_admin()
+    await seed_demo_default()
     yield
     await close_pool()
     await close_checkpointer()
