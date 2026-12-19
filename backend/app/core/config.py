@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str = ""
     bootstrap_admin_password: str = ""
     default_admin_email: str = "admin@default.com"
-    default_admin_password: str = ""
+    default_admin_password: str = "change-me"
     default_admin_name: str = "Default admin"
 
     oidc_state_cookie: str = "aref_oidc_state"
