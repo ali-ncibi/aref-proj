@@ -1712,13 +1712,13 @@
         }
       }
     },
-    "/api/admin/conversation-views": {
+    "/api/admin/audit/conversation-views": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Conversation Views",
-        "operationId": "list_conversation_views_api_admin_conversation_views_get",
+        "operationId": "list_conversation_views_api_admin_audit_conversation_views_get",
         "parameters": [
           {
             "name": "admin_email",
@@ -1884,13 +1884,13 @@
         }
       }
     },
-    "/api/admin/conversation-views/filters": {
+    "/api/admin/audit/conversation-views/filters": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Conversation View Filters",
-        "operationId": "list_conversation_view_filters_api_admin_conversation_views_filters_get",
+        "operationId": "list_conversation_view_filters_api_admin_audit_conversation_views_filters_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1905,7 +1905,7 @@
         }
       }
     },
-    "/api/admin/knowledge-bases": {
+    "/api/admin/knowledge/bases": {
       "get": {
         "tags": [
           "admin"
@@ -1969,7 +1969,7 @@
         }
       }
     },
-    "/api/admin/knowledge-bases/{kb_id}": {
+    "/api/admin/knowledge/bases/{kb_id}": {
       "patch": {
         "tags": [
           "admin"
@@ -2056,7 +2056,7 @@
         }
       }
     },
-    "/api/admin/knowledge-bases/{kb_id}/categories": {
+    "/api/admin/knowledge/bases/{kb_id}/categories": {
       "get": {
         "tags": [
           "admin"
@@ -2154,13 +2154,13 @@
         }
       }
     },
-    "/api/admin/categories/{category_id}": {
+    "/api/admin/knowledge/categories/{category_id}": {
       "delete": {
         "tags": [
           "admin"
         ],
         "summary": "Delete Category",
-        "operationId": "delete_category_api_admin_categories__category_id__delete",
+        "operationId": "delete_category_api_admin_knowledge_categories__category_id__delete",
         "parameters": [
           {
             "name": "category_id",
@@ -2190,13 +2190,13 @@
         }
       }
     },
-    "/api/admin/documents": {
+    "/api/admin/knowledge/documents": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Documents",
-        "operationId": "list_documents_api_admin_documents_get",
+        "operationId": "list_documents_api_admin_knowledge_documents_get",
         "parameters": [
           {
             "name": "status",
@@ -2242,7 +2242,7 @@
                   "items": {
                     "$ref": "#/components/schemas/DocumentOut"
                   },
-                  "title": "Response List Documents Api Admin Documents Get"
+                  "title": "Response List Documents Api Admin Knowledge Documents Get"
                 }
               }
             }
@@ -2260,7 +2260,7 @@
         }
       }
     },
-    "/api/admin/knowledge-bases/{kb_id}/documents": {
+    "/api/admin/knowledge/bases/{kb_id}/documents": {
       "post": {
         "tags": [
           "admin"
@@ -2313,7 +2313,7 @@
         }
       }
     },
-    "/api/admin/knowledge-bases/{kb_id}/reindex": {
+    "/api/admin/knowledge/bases/{kb_id}/reindex": {
       "post": {
         "tags": [
           "admin"
@@ -2357,13 +2357,13 @@
         }
       }
     },
-    "/api/admin/documents/{document_id}/reindex": {
+    "/api/admin/knowledge/documents/{document_id}/reindex": {
       "post": {
         "tags": [
           "admin"
         ],
         "summary": "Reindex Document",
-        "operationId": "reindex_document_api_admin_documents__document_id__reindex_post",
+        "operationId": "reindex_document_api_admin_knowledge_documents__document_id__reindex_post",
         "parameters": [
           {
             "name": "document_id",
@@ -2400,13 +2400,13 @@
         }
       }
     },
-    "/api/admin/documents/{document_id}": {
+    "/api/admin/knowledge/documents/{document_id}": {
       "delete": {
         "tags": [
           "admin"
         ],
         "summary": "Delete Document",
-        "operationId": "delete_document_api_admin_documents__document_id__delete",
+        "operationId": "delete_document_api_admin_knowledge_documents__document_id__delete",
         "parameters": [
           {
             "name": "document_id",
@@ -2436,13 +2436,13 @@
         }
       }
     },
-    "/api/admin/users": {
+    "/api/admin/identity/users": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Users",
-        "operationId": "list_users_api_admin_users_get",
+        "operationId": "list_users_api_admin_identity_users_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2453,7 +2453,7 @@
                     "$ref": "#/components/schemas/UserOut"
                   },
                   "type": "array",
-                  "title": "Response List Users Api Admin Users Get"
+                  "title": "Response List Users Api Admin Identity Users Get"
                 }
               }
             }
@@ -2465,7 +2465,7 @@
           "admin"
         ],
         "summary": "Create User",
-        "operationId": "create_user_api_admin_users_post",
+        "operationId": "create_user_api_admin_identity_users_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2500,13 +2500,13 @@
         }
       }
     },
-    "/api/admin/users/{user_id}": {
+    "/api/admin/identity/users/{user_id}": {
       "patch": {
         "tags": [
           "admin"
         ],
         "summary": "Update User",
-        "operationId": "update_user_api_admin_users__user_id__patch",
+        "operationId": "update_user_api_admin_identity_users__user_id__patch",
         "parameters": [
           {
             "name": "user_id",
@@ -2557,7 +2557,7 @@
           "admin"
         ],
         "summary": "Delete User",
-        "operationId": "delete_user_api_admin_users__user_id__delete",
+        "operationId": "delete_user_api_admin_identity_users__user_id__delete",
         "parameters": [
           {
             "name": "user_id",
@@ -2587,13 +2587,13 @@
         }
       }
     },
-    "/api/admin/groups": {
+    "/api/admin/identity/groups": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Groups",
-        "operationId": "list_groups_api_admin_groups_get",
+        "operationId": "list_groups_api_admin_identity_groups_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2604,7 +2604,7 @@
                     "$ref": "#/components/schemas/GroupOut"
                   },
                   "type": "array",
-                  "title": "Response List Groups Api Admin Groups Get"
+                  "title": "Response List Groups Api Admin Identity Groups Get"
                 }
               }
             }
@@ -2616,7 +2616,7 @@
           "admin"
         ],
         "summary": "Create Group",
-        "operationId": "create_group_api_admin_groups_post",
+        "operationId": "create_group_api_admin_identity_groups_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2651,13 +2651,13 @@
         }
       }
     },
-    "/api/admin/groups/{group_id}": {
+    "/api/admin/identity/groups/{group_id}": {
       "patch": {
         "tags": [
           "admin"
         ],
         "summary": "Update Group",
-        "operationId": "update_group_api_admin_groups__group_id__patch",
+        "operationId": "update_group_api_admin_identity_groups__group_id__patch",
         "parameters": [
           {
             "name": "group_id",
@@ -2708,7 +2708,7 @@
           "admin"
         ],
         "summary": "Delete Group",
-        "operationId": "delete_group_api_admin_groups__group_id__delete",
+        "operationId": "delete_group_api_admin_identity_groups__group_id__delete",
         "parameters": [
           {
             "name": "group_id",
@@ -2738,13 +2738,13 @@
         }
       }
     },
-    "/api/admin/groups/{group_id}/members": {
+    "/api/admin/identity/groups/{group_id}/members": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "Group Members",
-        "operationId": "group_members_api_admin_groups__group_id__members_get",
+        "operationId": "group_members_api_admin_identity_groups__group_id__members_get",
         "parameters": [
           {
             "name": "group_id",
@@ -2767,7 +2767,7 @@
                   "items": {
                     "$ref": "#/components/schemas/UserOut"
                   },
-                  "title": "Response Group Members Api Admin Groups  Group Id  Members Get"
+                  "title": "Response Group Members Api Admin Identity Groups  Group Id  Members Get"
                 }
               }
             }
@@ -2789,7 +2789,7 @@
           "admin"
         ],
         "summary": "Set Group Members",
-        "operationId": "set_group_members_api_admin_groups__group_id__members_put",
+        "operationId": "set_group_members_api_admin_identity_groups__group_id__members_put",
         "parameters": [
           {
             "name": "group_id",
@@ -2822,7 +2822,7 @@
                   "items": {
                     "$ref": "#/components/schemas/UserOut"
                   },
-                  "title": "Response Set Group Members Api Admin Groups  Group Id  Members Put"
+                  "title": "Response Set Group Members Api Admin Identity Groups  Group Id  Members Put"
                 }
               }
             }
@@ -3378,13 +3378,13 @@
         }
       }
     },
-    "/api/admin/mcp-servers": {
+    "/api/admin/tools/servers": {
       "post": {
         "tags": [
           "admin"
         ],
         "summary": "Create Mcp Server",
-        "operationId": "create_mcp_server_api_admin_mcp_servers_post",
+        "operationId": "create_mcp_server_api_admin_tools_servers_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3419,13 +3419,13 @@
         }
       }
     },
-    "/api/admin/mcp-servers/{server_id}": {
+    "/api/admin/tools/servers/{server_id}": {
       "patch": {
         "tags": [
           "admin"
         ],
         "summary": "Update Mcp Server",
-        "operationId": "update_mcp_server_api_admin_mcp_servers__server_id__patch",
+        "operationId": "update_mcp_server_api_admin_tools_servers__server_id__patch",
         "parameters": [
           {
             "name": "server_id",
@@ -3476,7 +3476,7 @@
           "admin"
         ],
         "summary": "Delete Mcp Server",
-        "operationId": "delete_mcp_server_api_admin_mcp_servers__server_id__delete",
+        "operationId": "delete_mcp_server_api_admin_tools_servers__server_id__delete",
         "parameters": [
           {
             "name": "server_id",
@@ -3516,13 +3516,13 @@
         }
       }
     },
-    "/api/admin/mcp-servers/{server_id}/refresh": {
+    "/api/admin/tools/servers/{server_id}/refresh": {
       "post": {
         "tags": [
           "admin"
         ],
         "summary": "Refresh Mcp Server",
-        "operationId": "refresh_mcp_server_api_admin_mcp_servers__server_id__refresh_post",
+        "operationId": "refresh_mcp_server_api_admin_tools_servers__server_id__refresh_post",
         "parameters": [
           {
             "name": "server_id",
@@ -3569,13 +3569,13 @@
         }
       }
     },
-    "/api/admin/mcp-servers/{server_id}/tools": {
+    "/api/admin/tools/servers/{server_id}/tools": {
       "patch": {
         "tags": [
           "admin"
         ],
         "summary": "Select Mcp Tools",
-        "operationId": "select_mcp_tools_api_admin_mcp_servers__server_id__tools_patch",
+        "operationId": "select_mcp_tools_api_admin_tools_servers__server_id__tools_patch",
         "parameters": [
           {
             "name": "server_id",
@@ -3632,58 +3632,41 @@
         }
       }
     },
-    "/api/admin/connector-apps": {
+    "/api/admin/connectors/app": {
       "get": {
         "tags": [
           "admin"
         ],
-        "summary": "List Connector Apps",
-        "operationId": "list_connector_apps_api_admin_connector_apps_get",
+        "summary": "Get Connector App",
+        "operationId": "get_connector_app_api_admin_connectors_app_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ConnectorAppOut"
-                  },
-                  "type": "array",
-                  "title": "Response List Connector Apps Api Admin Connector Apps Get"
+                  "$ref": "#/components/schemas/ConnectorAppOut"
                 }
               }
             }
           }
         }
-      }
-    },
-    "/api/admin/connector-apps/{kind}": {
+      },
       "put": {
         "tags": [
           "admin"
         ],
         "summary": "Save Connector App",
-        "operationId": "save_connector_app_api_admin_connector_apps__kind__put",
-        "parameters": [
-          {
-            "name": "kind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Kind"
-            }
-          }
-        ],
+        "operationId": "save_connector_app_api_admin_connectors_app_put",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConnectorAppUpdate"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {

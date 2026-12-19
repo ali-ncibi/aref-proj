@@ -117,7 +117,7 @@ async function createQuestion() {
 onMounted(async () => {
   const [agentRows, userRows] = await Promise.all([
     api<AgentOut[]>('/admin/agents'),
-    api<UserOut[]>('/admin/users'),
+    api<UserOut[]>('/admin/identity/users'),
   ])
   agents.value = agentRows
   users.value = userRows

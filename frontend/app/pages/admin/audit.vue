@@ -17,7 +17,7 @@ const toast = useToast()
 
 const filters = reactive({ admin_email: 'all', agent_name: 'all', since: '', until: '' })
 const { items: views, total, loading, loadingMore, load, loadMore } =
-  usePagedList<ConversationView>({ endpoint: '/admin/conversation-views', filters })
+  usePagedList<ConversationView>({ endpoint: '/admin/audit/conversation-views', filters })
 const actions = ref<AuditEvent[]>([])
 const actionsLoading = ref(true)
 const options = ref<ConversationViewFilters>({ admins: [], agents: [] })
@@ -54,7 +54,7 @@ async function loadActions() {
 }
 
 onMounted(async () => {
-  const optionsRequest = api<ConversationViewFilters>('/admin/conversation-views/filters')
+  const optionsRequest = api<ConversationViewFilters>('/admin/audit/conversation-views/filters')
   loadActions()
   await load()
   try {

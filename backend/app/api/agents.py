@@ -10,8 +10,6 @@ router = APIRouter(tags=["chat"])
 
 
 @router.get("/agents", response_model=list[GrantedAgent])
-
-
 async def list_granted_agents(user: CurrentUser, db: DbSession) -> list[GrantedAgent]:
     return [
         GrantedAgent(

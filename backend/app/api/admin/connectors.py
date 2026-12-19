@@ -16,42 +16,34 @@ from app.schemas import (
 )
 from app.services import connectors as connector_service
 
-router = APIRouter()
+router = APIRouter(prefix="/connectors")
 
 
-@router.get("/connector-apps", response_model=list[ConnectorAppOut])
+@router.get("/app", response_model=ConnectorAppOut)
+async def get_connector_app(admin: AdminUser, db: DbSession) -> ConnectorAppOut:
+    return await connector_service.get_connector_app(db)
 
 
-async def list_connector_apps(admin: AdminUser, db: DbSession) -> list[ConnectorAppOut]:
-    return await connector_service.list_connector_apps(db)
-
-
-@router.put("/connector-apps/{kind}", response_model=ConnectorAppOut)
-
-
+@router.put("/app", response_model=ConnectorAppOut)
 async def save_connector_app(
-    kind: str, body: ConnectorAppUpdate, admin: AdminUser, db: DbSession
+    body: ConnectorAppUpdate, admin: AdminUser, db: DbSession
 ) -> ConnectorAppOut:
-    return await connector_service.save_connector_app(db, kind, body, admin.email)
+    return await connector_service.save_connector_app(db, body, admin.email)
 
 
-@router.get("/connectors", response_model=list[ConnectorOut])
-
-
+@router.get("", response_model=list[ConnectorOut])
 async def list_connectors(admin: AdminUser, db: DbSession) -> list[ConnectorOut]:
     return await connector_service.list_connectors(db)
 
 
-@router.post("/connectors", response_model=ConnectorOut, status_code=201)
-
-
+@router.post("", response_model=ConnectorOut, status_code=201)
 async def create_connector(
     body: ConnectorCreate, admin: AdminUser, db: DbSession
 ) -> ConnectorOut:
     return await connector_service.create_connector(db, body, admin.email)
 
 
-@router.patch("/connectors/{connector_id}", response_model=ConnectorOut)
+@router.patch("/{connector_id}", response_model=ConnectorOut)
 
 
 async def update_connector(
@@ -62,9 +54,7 @@ async def update_connector(
     )
 
 
-@router.delete("/connectors/{connector_id}", status_code=204)
-
-
+@router.delete("/{connector_id}", status_code=204)
 async def delete_connector(
     connector_id: uuid.UUID,
     admin: AdminUser,
@@ -74,9 +64,7 @@ async def delete_connector(
     await connector_service.delete_connector(db, connector_id, keep_files, admin.email)
 
 
-@router.post("/connectors/{connector_id}/reindex", response_model=ReindexOut)
-
-
+@router.post("/{connector_id}/reindex", response_model=ReindexOut)
 async def reindex_connector(
     connector_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> ReindexOut:
@@ -84,18 +72,14 @@ async def reindex_connector(
     return ReindexOut(queued=queued)
 
 
-@router.post("/connectors/{connector_id}/sync", response_model=ConnectorOut)
-
-
+@router.post("/{connector_id}/sync", response_model=ConnectorOut)
 async def sync_connector(
     connector_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> ConnectorOut:
     return await connector_service.start_sync(db, connector_id, admin.email)
 
 
-@router.get("/connectors/{connector_id}/oauth/start")
-
-
+@router.get("/{connector_id}/oauth/start")
 async def start_drive_oauth(
     connector_id: uuid.UUID,
     admin: AdminUser,

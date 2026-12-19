@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from fastapi import FastAPI, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from app.core.errors import DomainError
@@ -129,8 +129,3 @@ async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse
         content={"detail": _detail(error)},
         headers=error.headers,
     )
-
-
-def install_error_handlers(app: FastAPI) -> None:
-    """Map every DomainError raised by a service to its HTTP status."""
-    app.add_exception_handler(DomainError, domain_error_handler)

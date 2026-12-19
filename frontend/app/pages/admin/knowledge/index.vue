@@ -59,7 +59,7 @@ const indexingLabel = computed(() => {
 })
 
 async function loadKbs() {
-  kbs.value = await api<KnowledgeBaseOut[]>('/admin/knowledge-bases')
+  kbs.value = await api<KnowledgeBaseOut[]>('/admin/knowledge/bases')
   if (!selected.value && kbs.value.length) {
     const wanted = String(route.query.kb ?? '')
     selected.value = kbs.value.find((kb) => kb.id === wanted)?.id ?? kbs.value[0]!.id
@@ -73,7 +73,7 @@ async function loadCategories() {
   }
   try {
     categories.value = await api<CategoryOut[]>(
-      `/admin/knowledge-bases/${selected.value}/categories`,
+      `/admin/knowledge/bases/${selected.value}/categories`,
     )
   } catch (error) {
     categories.value = []
@@ -87,7 +87,7 @@ async function loadCategories() {
 async function createKb() {
   if (!newKb.name.trim()) return
   try {
-    const created = await api<KnowledgeBaseOut>('/admin/knowledge-bases', {
+    const created = await api<KnowledgeBaseOut>('/admin/knowledge/bases', {
       method: 'POST',
       body: { name: newKb.name, description: newKb.description },
     })
@@ -108,7 +108,7 @@ async function createKb() {
 async function createCategory() {
   if (!selected.value || !newCategory.value.trim()) return
   try {
-    await api(`/admin/knowledge-bases/${selected.value}/categories`, {
+    await api(`/admin/knowledge/bases/${selected.value}/categories`, {
       method: 'POST',
       body: { name: newCategory.value },
     })
@@ -127,7 +127,7 @@ async function removeCategory(id: string) {
     return
   }
   try {
-    await api(`/admin/categories/${id}`, { method: 'DELETE' })
+    await api(`/admin/knowledge/categories/${id}`, { method: 'DELETE' })
     await loadCategories()
     toast.add({ title: 'Category deleted', color: 'success' })
   } catch (error) {
@@ -147,7 +147,7 @@ async function upload(event: Event) {
     const form = new FormData()
     form.append('file', file)
     if (uploadCategory.value) form.append('category_id', uploadCategory.value)
-    await api(`/admin/knowledge-bases/${selected.value}/documents`, {
+    await api(`/admin/knowledge/bases/${selected.value}/documents`, {
       method: 'POST',
       body: form,
     })
@@ -165,7 +165,7 @@ async function reindexAll() {
   if (!selected.value || reindexing.value) return
   reindexing.value = true
   try {
-    const result = await api<ReindexOut>(`/admin/knowledge-bases/${selected.value}/reindex`, {
+    const result = await api<ReindexOut>(`/admin/knowledge/bases/${selected.value}/reindex`, {
       method: 'POST',
     })
     toast.add({
@@ -185,7 +185,7 @@ async function reindexAll() {
 
 async function reindex(document: DocumentOut) {
   try {
-    await api(`/admin/documents/${document.id}/reindex`, { method: 'POST' })
+    await api(`/admin/knowledge/documents/${document.id}/reindex`, { method: 'POST' })
     await refresh()
   } catch (error) {
     toast.add({
@@ -198,7 +198,7 @@ async function reindex(document: DocumentOut) {
 async function removeDocument(document: DocumentOut) {
   if (!window.confirm(`Delete "${document.title}" and its indexed content?`)) return
   try {
-    await api(`/admin/documents/${document.id}`, { method: 'DELETE' })
+    await api(`/admin/knowledge/documents/${document.id}`, { method: 'DELETE' })
     await refresh()
     toast.add({ title: 'Document deleted', color: 'success' })
   } catch (error) {

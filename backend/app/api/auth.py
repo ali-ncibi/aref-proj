@@ -74,8 +74,6 @@ def _set_session(response: Response, user) -> None:
 
 
 @router.post("/auth/login", response_model=MeOut)
-
-
 async def login(body: LoginRequest, response: Response, db: DbSession) -> MeOut:
     try:
         profile = await login_with_password(db, body.email, body.password)
@@ -86,8 +84,6 @@ async def login(body: LoginRequest, response: Response, db: DbSession) -> MeOut:
 
 
 @router.post("/auth/logout")
-
-
 async def logout(response: Response) -> dict:
     response.delete_cookie(settings.session_cookie, path="/")
     response.delete_cookie(SIGNED_IN_COOKIE, path="/")
@@ -95,15 +91,11 @@ async def logout(response: Response) -> dict:
 
 
 @router.get("/me", response_model=MeOut)
-
-
 async def me(user: CurrentUser, db: DbSession) -> MeOut:
     return _me_out(await load_profile(db, user))
 
 
 @router.get("/auth/oidc/login")
-
-
 async def oidc_login(db: DbSession, tenant: str = "") -> RedirectResponse:
     """Start sign-in at the identity provider of one tenant."""
     redirect_url, state = await start_oidc_login(db, tenant)
@@ -120,8 +112,6 @@ async def oidc_login(db: DbSession, tenant: str = "") -> RedirectResponse:
 
 
 @router.get("/auth/oidc/callback")
-
-
 async def oidc_callback(
     request: Request, db: DbSession, code: str = "", state: str = ""
 ) -> RedirectResponse:

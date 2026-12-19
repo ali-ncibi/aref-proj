@@ -8,19 +8,15 @@ from app.api.deps import AdminUser, DbSession
 from app.schemas import OrganizationOut, OrganizationUpdate
 from app.services import organization as organization_service
 
-router = APIRouter()
+router = APIRouter(prefix="/organization")
 
 
-@router.get("/organization", response_model=OrganizationOut)
-
-
+@router.get("", response_model=OrganizationOut)
 async def get_organization(admin: AdminUser, db: DbSession) -> OrganizationOut:
     return await organization_service.get_organization(db)
 
 
-@router.patch("/organization", response_model=OrganizationOut)
-
-
+@router.patch("", response_model=OrganizationOut)
 async def update_organization(
     body: OrganizationUpdate, admin: AdminUser, db: DbSession
 ) -> OrganizationOut:

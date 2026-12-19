@@ -17,20 +17,16 @@ from app.schemas import (
 )
 from app.services import knowledge as knowledge_service
 
-router = APIRouter()
+router = APIRouter(prefix="/knowledge")
 
 
-@router.get("/knowledge-bases", response_model=list[KnowledgeBaseOut])
-
-
+@router.get("/bases", response_model=list[KnowledgeBaseOut])
 async def list_knowledge_bases(admin: AdminUser, db: DbSession) -> list[KnowledgeBaseOut]:
     rows = await knowledge_service.list_knowledge_bases(db)
     return [KnowledgeBaseOut.model_validate(row) for row in rows]
 
 
-@router.post("/knowledge-bases", response_model=KnowledgeBaseOut, status_code=201)
-
-
+@router.post("/bases", response_model=KnowledgeBaseOut, status_code=201)
 async def create_knowledge_base(
     body: KnowledgeBaseCreate, admin: AdminUser, db: DbSession
 ) -> KnowledgeBaseOut:
@@ -40,9 +36,7 @@ async def create_knowledge_base(
     return KnowledgeBaseOut.model_validate(kb)
 
 
-@router.patch("/knowledge-bases/{kb_id}", response_model=KnowledgeBaseOut)
-
-
+@router.patch("/bases/{kb_id}", response_model=KnowledgeBaseOut)
 async def update_knowledge_base(
     kb_id: uuid.UUID, body: KnowledgeBaseCreate, admin: AdminUser, db: DbSession
 ) -> KnowledgeBaseOut:
@@ -52,24 +46,18 @@ async def update_knowledge_base(
     return KnowledgeBaseOut.model_validate(kb)
 
 
-@router.delete("/knowledge-bases/{kb_id}", status_code=204)
-
-
+@router.delete("/bases/{kb_id}", status_code=204)
 async def delete_knowledge_base(kb_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await knowledge_service.delete_knowledge_base(db, kb_id)
 
 
-@router.get("/knowledge-bases/{kb_id}/categories", response_model=list[CategoryOut])
-
-
+@router.get("/bases/{kb_id}/categories", response_model=list[CategoryOut])
 async def list_categories(kb_id: uuid.UUID, admin: AdminUser, db: DbSession) -> list[CategoryOut]:
     rows = await knowledge_service.list_categories(db, kb_id)
     return [CategoryOut.model_validate(row) for row in rows]
 
 
-@router.post("/knowledge-bases/{kb_id}/categories", response_model=CategoryOut, status_code=201)
-
-
+@router.post("/bases/{kb_id}/categories", response_model=CategoryOut, status_code=201)
 async def create_category(
     kb_id: uuid.UUID, body: CategoryCreate, admin: AdminUser, db: DbSession
 ) -> CategoryOut:
@@ -78,15 +66,11 @@ async def create_category(
 
 
 @router.delete("/categories/{category_id}", status_code=204)
-
-
 async def delete_category(category_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await knowledge_service.delete_category(db, category_id)
 
 
 @router.get("/documents", response_model=list[DocumentOut])
-
-
 async def list_documents(
     admin: AdminUser,
     db: DbSession,
@@ -105,9 +89,7 @@ async def list_documents(
     return out
 
 
-@router.post("/knowledge-bases/{kb_id}/documents", response_model=DocumentOut, status_code=201)
-
-
+@router.post("/bases/{kb_id}/documents", response_model=DocumentOut, status_code=201)
 async def upload_document(
     kb_id: uuid.UUID,
     admin: AdminUser,
@@ -129,9 +111,7 @@ async def upload_document(
     return DocumentOut.model_validate(document)
 
 
-@router.post("/knowledge-bases/{kb_id}/reindex", response_model=ReindexOut)
-
-
+@router.post("/bases/{kb_id}/reindex", response_model=ReindexOut)
 async def reindex_knowledge_base(
     kb_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> ReindexOut:
@@ -141,15 +121,11 @@ async def reindex_knowledge_base(
 
 
 @router.post("/documents/{document_id}/reindex", response_model=DocumentOut)
-
-
 async def reindex_document(document_id: uuid.UUID, admin: AdminUser, db: DbSession) -> DocumentOut:
     document = await knowledge_service.reindex_document(db, document_id)
     return DocumentOut.model_validate(document)
 
 
 @router.delete("/documents/{document_id}", status_code=204)
-
-
 async def delete_document(document_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await knowledge_service.delete_document(db, document_id)

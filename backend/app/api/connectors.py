@@ -16,8 +16,6 @@ router = APIRouter(tags=["connectors"])
 
 
 @router.get("/connectors/oauth/callback")
-
-
 async def drive_oauth_callback(
     db: DbSession,
     code: str = "",

@@ -19,8 +19,8 @@ const configured = computed(() => Boolean(app.value?.client_id && app.value?.has
 async function load() {
   loading.value = true
   try {
-    const rows = await api<ConnectorAppOut[]>('/admin/connector-apps')
-    app.value = rows[0] ?? null
+    const row = await api<ConnectorAppOut>('/admin/connectors/app')
+    app.value = row
     appForm.client_id = app.value?.client_id || ''
     appForm.redirect_url = app.value?.redirect_url || ''
     appForm.enabled = app.value?.enabled ?? true
@@ -39,7 +39,7 @@ async function saveApp() {
       enabled: appForm.enabled,
     }
     if (appForm.client_secret) body.client_secret = appForm.client_secret
-    await api('/admin/connector-apps/drive', { method: 'PUT', body })
+    await api('/admin/connectors/app', { method: 'PUT', body })
     await load()
     toast.add({ title: 'Google Drive app saved', color: 'success' })
   } catch {

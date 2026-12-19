@@ -8,12 +8,10 @@ from app.api.deps import AdminUser, DbSession
 from app.schemas import GrantCreate, GrantOut, GrantUpdate
 from app.services import grants_admin
 
-router = APIRouter()
+router = APIRouter(prefix="/grants")
 
 
-@router.get("/grants", response_model=list[GrantOut])
-
-
+@router.get("", response_model=list[GrantOut])
 async def list_grants(
     admin: AdminUser, db: DbSession, agent_id: uuid.UUID | None = None
 ) -> list[GrantOut]:
@@ -21,9 +19,7 @@ async def list_grants(
     return [GrantOut.model_validate(row) for row in rows]
 
 
-@router.post("/grants", response_model=GrantOut, status_code=201)
-
-
+@router.post("", response_model=GrantOut, status_code=201)
 async def create_grant(body: GrantCreate, admin: AdminUser, db: DbSession) -> GrantOut:
     grant = await grants_admin.create_grant(
         db,
@@ -39,9 +35,7 @@ async def create_grant(body: GrantCreate, admin: AdminUser, db: DbSession) -> Gr
     return GrantOut.model_validate(grant)
 
 
-@router.patch("/grants/{grant_id}", response_model=GrantOut)
-
-
+@router.patch("/{grant_id}", response_model=GrantOut)
 async def update_grant(
     grant_id: uuid.UUID, body: GrantUpdate, admin: AdminUser, db: DbSession
 ) -> GrantOut:
@@ -56,8 +50,6 @@ async def update_grant(
     return GrantOut.model_validate(grant)
 
 
-@router.delete("/grants/{grant_id}", status_code=204)
-
-
+@router.delete("/{grant_id}", status_code=204)
 async def delete_grant(grant_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await grants_admin.delete_grant(db, grant_id)

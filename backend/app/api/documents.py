@@ -13,8 +13,6 @@ router = APIRouter(tags=["documents"])
 
 
 @router.get("/documents/{document_id}/page", response_model=DocumentPageOut)
-
-
 async def document_page(
     document_id: uuid.UUID,
     user: CurrentUser,
@@ -27,8 +25,6 @@ async def document_page(
 
 
 @router.get("/documents/{document_id}/text", response_model=DocumentTextOut)
-
-
 async def document_text(
     document_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> DocumentTextOut:
@@ -37,8 +33,6 @@ async def document_text(
 
 
 @router.get("/documents/{document_id}/file")
-
-
 async def document_file(document_id: uuid.UUID, user: CurrentUser, db: DbSession):
     found = await document_preview.open_file(db, user, document_id)
 

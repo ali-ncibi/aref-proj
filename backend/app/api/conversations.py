@@ -31,8 +31,6 @@ router = APIRouter(tags=["chat"])
 
 
 @router.post("/conversations", response_model=ConversationOut, status_code=201)
-
-
 async def create_conversation(
     body: ConversationCreate, user: CurrentUser, db: DbSession
 ) -> ConversationOut:
@@ -43,16 +41,12 @@ async def create_conversation(
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
-
-
 async def list_conversations(user: CurrentUser, db: DbSession) -> list[ConversationOut]:
     rows = await list_user_conversations(db, user.id)
     return [ConversationOut.model_validate(row) for row in rows]
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
-
-
 async def rename_conversation(
     conversation_id: uuid.UUID,
     body: ConversationUpdate,
@@ -66,8 +60,6 @@ async def rename_conversation(
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
-
-
 async def delete_conversation(
     conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> None:
@@ -75,8 +67,6 @@ async def delete_conversation(
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
-
-
 async def get_conversation(
     conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> ConversationDetail:
@@ -98,8 +88,6 @@ async def get_conversation(
     "/conversations/{conversation_id}/messages/{message_id}/feedback",
     response_model=ChatMessageOut,
 )
-
-
 async def set_message_feedback(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
@@ -120,8 +108,6 @@ async def set_message_feedback(
 
 
 @router.post("/conversations/{conversation_id}/messages")
-
-
 async def send_message(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,

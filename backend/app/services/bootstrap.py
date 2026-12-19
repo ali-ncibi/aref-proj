@@ -55,7 +55,7 @@ async def bootstrap_admin() -> None:
 
 
 async def bootstrap_default_admin() -> None:
-    """Create an easy admin account in the default organization on startup."""
+    """Create an admin account in the default organization on startup."""
     if not settings.default_admin_email or not settings.default_admin_password:
         return
     email = settings.default_admin_email.strip().lower()

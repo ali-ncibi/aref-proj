@@ -15,12 +15,10 @@ from app.schemas import (
 )
 from app.services import audit as audit_service
 
-router = APIRouter()
+router = APIRouter(prefix="/audit")
 
 
 @router.get("/conversation-views", response_model=ConversationViewPage)
-
-
 async def list_conversation_views(
     admin: AdminUser,
     db: DbSession,
@@ -48,9 +46,7 @@ async def list_conversation_views(
     )
 
 
-@router.get("/audit/actions", response_model=AuditEventPage)
-
-
+@router.get("/actions", response_model=AuditEventPage)
 async def list_audit_events(
     admin: AdminUser, db: DbSession, limit: int = settings.page_size, offset: int = 0
 ) -> AuditEventPage:
@@ -64,8 +60,6 @@ async def list_audit_events(
 
 
 @router.get("/conversation-views/filters", response_model=ConversationViewFilters)
-
-
 async def list_conversation_view_filters(
     admin: AdminUser, db: DbSession
 ) -> ConversationViewFilters:

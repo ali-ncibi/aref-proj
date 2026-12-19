@@ -8,7 +8,7 @@ from app.api.deps import AdminUser, DbSession
 from app.schemas import GroupCreate, GroupMembers, GroupOut, UserCreate, UserOut, UserUpdate
 from app.services import identity
 
-router = APIRouter()
+router = APIRouter(prefix="/identity")
 
 
 @router.get("/users", response_model=list[UserOut])

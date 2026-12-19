@@ -82,8 +82,8 @@ async function load() {
   try {
     ;[grants.value, users.value, groups.value] = await Promise.all([
       api<GrantOut[]>(`/admin/grants?agent_id=${props.agentId}`),
-      api<UserOut[]>('/admin/users'),
-      api<GroupOut[]>('/admin/groups'),
+      api<UserOut[]>('/admin/identity/users'),
+      api<GroupOut[]>('/admin/identity/groups'),
     ])
   } finally {
     loading.value = false

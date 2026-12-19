@@ -31,7 +31,7 @@ export function useEvalQuestionDraft() {
   async function ensureDocuments() {
     if (documents.value.length) return
     try {
-      documents.value = await api<DocumentRow[]>('/admin/documents')
+      documents.value = await api<DocumentRow[]>('/admin/knowledge/documents')
     } catch {
       void 0
     }

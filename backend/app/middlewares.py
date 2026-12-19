@@ -14,6 +14,11 @@ ALLOW_HEADERS = "Authorization, Content-Type, X-API-Key"
 EXPOSE_HEADERS = "Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset"
 
 
+async def _empty(send: Send, status: int, headers: list[tuple[bytes, bytes]]) -> None:
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": b""})
+
+
 class PublicCorsMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -58,8 +63,3 @@ class PublicCorsMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_cors)
-
-
-async def _empty(send: Send, status: int, headers: list[tuple[bytes, bytes]]) -> None:
-    await send({"type": "http.response.start", "status": status, "headers": headers})
-    await send({"type": "http.response.body", "body": b""})

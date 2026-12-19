@@ -18,7 +18,7 @@ from app.schemas import (
 )
 from app.services import mcp_tools as service
 
-router = APIRouter()
+router = APIRouter(prefix="/tools")
 
 
 def _impact_out(item: service.McpToolImpact) -> McpToolImpact:
@@ -56,9 +56,7 @@ def _refresh_out(result: service.McpRefreshResult) -> McpRefreshOut:
     )
 
 
-@router.get("/tools", response_model=ToolCatalog)
-
-
+@router.get("", response_model=ToolCatalog)
 async def tool_catalog(admin: AdminUser, db: DbSession) -> ToolCatalog:
     servers = await service.list_servers(db)
     return ToolCatalog(
@@ -72,9 +70,7 @@ async def tool_catalog(admin: AdminUser, db: DbSession) -> ToolCatalog:
     )
 
 
-@router.post("/mcp-servers", response_model=McpServerOut, status_code=201)
-
-
+@router.post("/servers", response_model=McpServerOut, status_code=201)
 async def create_mcp_server(
     body: McpServerCreate, admin: AdminUser, db: DbSession
 ) -> McpServerOut:
@@ -88,9 +84,7 @@ async def create_mcp_server(
     return _out(server)
 
 
-@router.patch("/mcp-servers/{server_id}", response_model=McpServerOut)
-
-
+@router.patch("/servers/{server_id}", response_model=McpServerOut)
 async def update_mcp_server(
     server_id: uuid.UUID, body: McpServerUpdate, admin: AdminUser, db: DbSession
 ) -> McpServerOut:
@@ -100,18 +94,14 @@ async def update_mcp_server(
     return _out(server)
 
 
-@router.delete("/mcp-servers/{server_id}", status_code=204)
-
-
+@router.delete("/servers/{server_id}", status_code=204)
 async def delete_mcp_server(
     server_id: uuid.UUID, admin: AdminUser, db: DbSession, force: bool = False
 ) -> None:
     await service.delete_server(db, server_id, force=force)
 
 
-@router.post("/mcp-servers/{server_id}/refresh", response_model=McpRefreshOut)
-
-
+@router.post("/servers/{server_id}/refresh", response_model=McpRefreshOut)
 async def refresh_mcp_server(
     server_id: uuid.UUID, admin: AdminUser, db: DbSession, force: bool = False
 ) -> McpRefreshOut:
@@ -119,9 +109,7 @@ async def refresh_mcp_server(
     return _refresh_out(result)
 
 
-@router.patch("/mcp-servers/{server_id}/tools", response_model=McpServerOut)
-
-
+@router.patch("/servers/{server_id}/tools", response_model=McpServerOut)
 async def select_mcp_tools(
     server_id: uuid.UUID,
     body: McpToolSelection,

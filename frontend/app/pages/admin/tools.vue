@@ -113,9 +113,9 @@ async function save() {
     }
     let serverId = modal.id
     if (modal.id) {
-      await api(`/admin/mcp-servers/${modal.id}`, { method: 'PATCH', body })
+      await api(`/admin/tools/servers/${modal.id}`, { method: 'PATCH', body })
     } else {
-      const created = await api<McpServer>('/admin/mcp-servers', { method: 'POST', body })
+      const created = await api<McpServer>('/admin/tools/servers', { method: 'POST', body })
       serverId = created.id
     }
     modal.open = false
@@ -145,7 +145,7 @@ async function refresh(server: CatalogServer, force = false) {
   busy.value = `refresh:${server.id}`
   try {
     const result = await api<McpRefreshOut>(
-      `/admin/mcp-servers/${server.id}/refresh${force ? '?force=true' : ''}`,
+      `/admin/tools/servers/${server.id}/refresh${force ? '?force=true' : ''}`,
       { method: 'POST' },
     )
     if ((result.removed ?? []).length) {
@@ -166,7 +166,7 @@ async function refresh(server: CatalogServer, force = false) {
 async function saveTools(server: CatalogServer, force = false) {
   busy.value = `tools:${server.id}`
   try {
-    await api(`/admin/mcp-servers/${server.id}/tools${force ? '?force=true' : ''}`, {
+    await api(`/admin/tools/servers/${server.id}/tools${force ? '?force=true' : ''}`, {
       method: 'PATCH',
       body: { names: server.tools.filter((tool) => tool.enabled).map((tool) => tool.name) },
     })
@@ -200,7 +200,7 @@ async function remove() {
   deleting.value = true
   try {
     const force = (server.used_by ?? []).length ? '?force=true' : ''
-    await api(`/admin/mcp-servers/${server.id}${force}`, { method: 'DELETE' })
+    await api(`/admin/tools/servers/${server.id}${force}`, { method: 'DELETE' })
     deleteTarget.value = null
     await load()
     toast.add({ title: 'MCP server deleted', color: 'success' })

@@ -45,8 +45,8 @@ async function load() {
   loading.value = true
   try {
     ;[users.value, groups.value] = await Promise.all([
-      api<UserOut[]>('/admin/users'),
-      api<GroupOut[]>('/admin/groups'),
+      api<UserOut[]>('/admin/identity/users'),
+      api<GroupOut[]>('/admin/identity/groups'),
     ])
   } finally {
     loading.value = false
@@ -55,7 +55,7 @@ async function load() {
 
 async function createUser() {
   try {
-    await api('/admin/users', {
+    await api('/admin/identity/users', {
       method: 'POST',
       body: {
         email: userModal.email,
@@ -90,9 +90,9 @@ async function run() {
   busy.value = true
   try {
     if (confirm.action === 'delete') {
-      await api(`/admin/users/${target.id}`, { method: 'DELETE' })
+      await api(`/admin/identity/users/${target.id}`, { method: 'DELETE' })
     } else {
-      await api(`/admin/users/${target.id}`, {
+      await api(`/admin/identity/users/${target.id}`, {
         method: 'PATCH',
         body: { is_active: !target.is_active },
       })
@@ -111,7 +111,7 @@ async function run() {
 }
 
 async function createGroup() {
-  await api('/admin/groups', {
+  await api('/admin/identity/groups', {
     method: 'POST',
     body: { name: groupModal.name, description: groupModal.description },
   })
@@ -122,7 +122,7 @@ async function createGroup() {
 }
 
 async function openMembers(group: GroupOut) {
-  const members = await api<UserOut[]>(`/admin/groups/${group.id}/members`)
+  const members = await api<UserOut[]>(`/admin/identity/groups/${group.id}/members`)
   memberModal.group = group
   memberModal.selected = members.map((user) => user.id)
   memberModal.open = true
@@ -130,7 +130,7 @@ async function openMembers(group: GroupOut) {
 
 async function saveMembers() {
   if (!memberModal.group) return
-  await api(`/admin/groups/${memberModal.group.id}/members`, {
+  await api(`/admin/identity/groups/${memberModal.group.id}/members`, {
     method: 'PUT',
     body: { user_ids: memberModal.selected },
   })

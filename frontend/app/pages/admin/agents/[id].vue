@@ -172,10 +172,10 @@ async function loadCatalog() {
 }
 
 async function loadKnowledge() {
-  kbs.value = await api<KnowledgeBaseOut[]>('/admin/knowledge-bases')
+  kbs.value = await api<KnowledgeBaseOut[]>('/admin/knowledge/bases')
   for (const kb of kbs.value) {
     categories.value[kb.id] = await api<CategoryOut[]>(
-      `/admin/knowledge-bases/${kb.id}/categories`,
+      `/admin/knowledge/bases/${kb.id}/categories`,
     )
   }
 }

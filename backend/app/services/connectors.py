@@ -59,7 +59,7 @@ __all__ = [
     "delete_connector",
     "drive_client",
     "exchange_code",
-    "list_connector_apps",
+    "get_connector_app",
     "list_connectors",
     "pop_oauth_state",
     "reindex_connector",
@@ -248,15 +248,13 @@ async def connector_or_404(db: AsyncSession, connector_id: uuid.UUID) -> Connect
     return connector
 
 
-async def list_connector_apps(db: AsyncSession) -> list[ConnectorAppOut]:
-    return [_app_out(await get_app(db))]
+async def get_connector_app(db: AsyncSession) -> ConnectorAppOut:
+    return _app_out(await get_app(db))
 
 
 async def save_connector_app(
-    db: AsyncSession, kind: str, body: ConnectorAppUpdate, actor_email: str
+    db: AsyncSession, body: ConnectorAppUpdate, actor_email: str
 ) -> ConnectorAppOut:
-    if kind != DRIVE:
-        raise ConnectorError("not_found", "Unknown connector kind.")
     app = await get_app(db)
     if app is None:
         app = ConnectorApp(kind=DRIVE, scopes=DEFAULT_SCOPES)

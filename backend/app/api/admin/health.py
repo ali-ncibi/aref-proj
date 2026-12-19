@@ -7,11 +7,9 @@ from fastapi import APIRouter
 from app.api.deps import DbSession, StaffUser
 from app.services.health import HealthReport, system_health
 
-router = APIRouter()
+router = APIRouter(prefix="/health")
 
 
-@router.get("/health", response_model=HealthReport)
-
-
+@router.get("", response_model=HealthReport)
 async def health(admin: StaffUser, db: DbSession) -> HealthReport:
     return await system_health(db)

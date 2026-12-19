@@ -31,8 +31,6 @@ def _run_out(run, stats: dict[str, int] | None = None) -> EvalRunOut:
 
 
 @router.get("/questions", response_model=list[EvalQuestionOut])
-
-
 async def list_questions(
     agent_id: uuid.UUID, admin: AdminUser, db: DbSession, lang: str = "en"
 ) -> list[EvalQuestionOut]:
@@ -41,8 +39,6 @@ async def list_questions(
 
 
 @router.post("/questions", response_model=EvalQuestionOut, status_code=201)
-
-
 async def create_question(
     body: EvalQuestionCreate, admin: AdminUser, db: DbSession
 ) -> EvalQuestionOut:
@@ -60,8 +56,6 @@ async def create_question(
 
 
 @router.patch("/questions/{question_id}", response_model=EvalQuestionOut)
-
-
 async def update_question(
     question_id: uuid.UUID, body: EvalQuestionUpdate, admin: AdminUser, db: DbSession
 ) -> EvalQuestionOut:
@@ -72,8 +66,6 @@ async def update_question(
 
 
 @router.delete("/questions/{question_id}", status_code=204)
-
-
 async def delete_question(
     question_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> None:
@@ -81,8 +73,6 @@ async def delete_question(
 
 
 @router.put("/questions/selection", response_model=list[EvalQuestionOut])
-
-
 async def set_selection(
     body: EvalSelectionUpdate, admin: AdminUser, db: DbSession
 ) -> list[EvalQuestionOut]:
@@ -91,8 +81,6 @@ async def set_selection(
 
 
 @router.get("/runs", response_model=EvalRunPage)
-
-
 async def list_runs(
     agent_id: uuid.UUID,
     admin: AdminUser,
@@ -110,8 +98,6 @@ async def list_runs(
 
 
 @router.post("/runs", response_model=EvalRunOut, status_code=201)
-
-
 async def start_run(
     body: EvalRunCreate, admin: AdminUser, db: DbSession
 ) -> EvalRunOut:
@@ -122,8 +108,6 @@ async def start_run(
 
 
 @router.get("/runs/{run_id}", response_model=EvalRunOut)
-
-
 async def get_run(
     run_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> EvalRunOut:
@@ -132,8 +116,6 @@ async def get_run(
 
 
 @router.post("/runs/{run_id}/stop", response_model=EvalRunOut)
-
-
 async def stop_run(
     run_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> EvalRunOut:
@@ -142,8 +124,6 @@ async def stop_run(
 
 
 @router.get("/runs/{run_id}/results", response_model=EvalResultPage)
-
-
 async def list_results(
     run_id: uuid.UUID,
     admin: AdminUser,
@@ -161,8 +141,6 @@ async def list_results(
 
 
 @router.patch("/results/{result_id}", response_model=EvalResultOut)
-
-
 async def set_feedback(
     result_id: uuid.UUID, body: EvalFeedbackUpdate, admin: AdminUser, db: DbSession
 ) -> EvalResultOut:

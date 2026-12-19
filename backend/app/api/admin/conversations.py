@@ -15,12 +15,10 @@ from app.schemas import (
 )
 from app.services import conversation_admin as service
 
-router = APIRouter()
+router = APIRouter(prefix="/conversations")
 
 
-@router.get("/conversations", response_model=AdminConversationPage)
-
-
+@router.get("", response_model=AdminConversationPage)
 async def list_conversations(
     admin: AdminUser,
     db: DbSession,
@@ -64,9 +62,7 @@ async def list_conversations(
     )
 
 
-@router.get("/conversations/{conversation_id}", response_model=AdminConversationDetail)
-
-
+@router.get("/{conversation_id}", response_model=AdminConversationDetail)
 async def get_conversation(
     conversation_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> AdminConversationDetail:

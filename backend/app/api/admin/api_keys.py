@@ -18,8 +18,6 @@ router = APIRouter(prefix="/agents/{agent_id}/api-keys", tags=["admin"])
 
 
 @router.get("", response_model=list[ApiKeyOut])
-
-
 async def list_api_keys(
     agent_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> list[ApiKeyOut]:
@@ -27,8 +25,6 @@ async def list_api_keys(
 
 
 @router.post("", response_model=ApiKeyCreated, status_code=201)
-
-
 async def create_api_key(
     agent_id: uuid.UUID, body: ApiKeyCreate, admin: AdminUser, db: DbSession
 ) -> ApiKeyCreated:
@@ -47,8 +43,6 @@ async def create_api_key(
 
 
 @router.post("/{key_id}/rotate", response_model=ApiKeyCreated)
-
-
 async def rotate_api_key(
     agent_id: uuid.UUID,
     key_id: uuid.UUID,
@@ -66,8 +60,6 @@ async def rotate_api_key(
 
 
 @router.patch("/{key_id}", response_model=ApiKeyOut)
-
-
 async def update_api_key(
     agent_id: uuid.UUID,
     key_id: uuid.UUID,
@@ -92,8 +84,6 @@ async def update_api_key(
 
 
 @router.delete("/{key_id}", status_code=204)
-
-
 async def delete_api_key(
     agent_id: uuid.UUID, key_id: uuid.UUID, admin: AdminUser, db: DbSession
 ) -> None:

@@ -35,7 +35,7 @@ export function useIngestionStatus() {
   async function refresh() {
     loading.value = true
     try {
-      documents.value = await api<DocumentOut[]>('/admin/documents')
+      documents.value = await api<DocumentOut[]>('/admin/knowledge/documents')
     } finally {
       loading.value = false
       if (!stopped) schedule()

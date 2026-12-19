@@ -80,7 +80,7 @@ def stack() -> Iterator[SimpleNamespace]:
         member_email = f"member@{domain_a}"
         member_password = "MemberPass123!"
         created = admin_a.post(
-            "/admin/users",
+            "/admin/identity/users",
             json={
                 "email": member_email,
                 "name": "Member",

@@ -24,19 +24,15 @@ from app.schemas import (
 from app.services import public_chat as chat_service
 from app.services.chat import SSE_HEADERS, stream_reply
 
-router = APIRouter(prefix="/public/v1", tags=["public"])
+router = APIRouter(prefix="/v1")
 
 
 @router.get("/agent", response_model=PublicAgentOut)
-
-
 async def public_agent(key: PublicKey, db: DbSession) -> PublicAgentOut:
     return await chat_service.agent_info(db, key)
 
 
 @router.get("/conversations/{conversation_id}", response_model=PublicConversationOut)
-
-
 async def public_conversation(
     conversation_id: uuid.UUID, key: PublicKey, db: DbSession
 ) -> PublicConversationOut:
@@ -45,8 +41,6 @@ async def public_conversation(
 
 
 @router.post("/chat", response_model=PublicChatResponse)
-
-
 async def public_chat(
     body: PublicChatRequest,
     response: Response,
@@ -77,8 +71,6 @@ async def public_chat(
     "/conversations/{conversation_id}/messages/{message_id}/feedback",
     response_model=PublicFeedbackOut,
 )
-
-
 async def public_message_feedback(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
