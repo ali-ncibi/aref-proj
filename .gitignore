@@ -24,3 +24,7 @@ license.json
 
 # local
 .DS_Store
+
+# Misc
+.cloud-attachments
+.freebuff
