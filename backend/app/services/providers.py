@@ -16,12 +16,14 @@ from app.adapters.llm.vendors import (
 )
 from app.core.errors import DomainError
 from app.core.security import encrypt_secret
-from app.data.models import ProviderConfig
-from app.schemas import ProviderKindOut, ProviderOut, ProviderVendorOut
+from app.data.models.providers import ProviderConfig
+from app.schemas.providers import ProviderKindOut, ProviderOut, ProviderVendorOut
 
 
 class ProviderError(DomainError):
     """A provider use case failed."""
+
+    statuses = {"not_found": 404}
 
 
 def new_provider_row(tenant_id: uuid.UUID, kind: str) -> ProviderConfig:
@@ -35,9 +37,7 @@ def new_provider_row(tenant_id: uuid.UUID, kind: str) -> ProviderConfig:
     )
 
 
-async def ensure_provider_rows(
-    db: AsyncSession, tenant_id: uuid.UUID
-) -> list[ProviderConfig]:
+async def ensure_provider_rows(db: AsyncSession, tenant_id: uuid.UUID) -> list[ProviderConfig]:
     """Return the fixed provider rows of one tenant, creating missing ones."""
     rows = list((await db.scalars(select(ProviderConfig))).all())
     by_kind = {row.kind: row for row in rows}
@@ -168,9 +168,7 @@ async def save_provider(
     return provider_out(await update_provider(db, provider_id, changes))
 
 
-async def clear_provider_out(
-    db: AsyncSession, provider_id: uuid.UUID
-) -> ProviderOut:
+async def clear_provider_out(db: AsyncSession, provider_id: uuid.UUID) -> ProviderOut:
     return provider_out(await clear_provider(db, provider_id))
 
 

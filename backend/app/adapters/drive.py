@@ -14,7 +14,7 @@ from app.adapters.http import httpx_client
 from app.adapters.ingestion.formats import is_supported_suffix
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.data.models import Connector, ConnectorApp
+from app.data.models.connectors import Connector, ConnectorApp
 
 log = logging.getLogger(__name__)
 
@@ -62,9 +62,7 @@ def authorize_url(client_id: str, redirect_uri: str, scopes: str, state: str) ->
     return f"{AUTH_URL}?{httpx.QueryParams(params)}"
 
 
-async def exchange_code(
-    client_id: str, client_secret: str, redirect_uri: str, code: str
-) -> dict:
+async def exchange_code(client_id: str, client_secret: str, redirect_uri: str, code: str) -> dict:
     async with httpx_client(timeout=settings.drive_timeout) as client:
         response = await client.post(
             TOKEN_URL,
@@ -81,9 +79,7 @@ async def exchange_code(
     return response.json()
 
 
-async def refresh_access_token(
-    client_id: str, client_secret: str, refresh_token: str
-) -> str:
+async def refresh_access_token(client_id: str, client_secret: str, refresh_token: str) -> str:
     async with httpx_client(timeout=settings.drive_timeout) as client:
         response = await client.post(
             TOKEN_URL,
@@ -95,9 +91,7 @@ async def refresh_access_token(
             },
         )
     if response.status_code != 200:
-        raise DriveError(
-            "Google refused the stored token. Connect the Drive account again."
-        )
+        raise DriveError("Google refused the stored token. Connect the Drive account again.")
     return response.json()["access_token"]
 
 
@@ -152,9 +146,7 @@ class DriveClient:
         while True:
             params = {
                 "q": f"'{folder_id}' in parents and trashed = false",
-                "fields": (
-                    "nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,size)"
-                ),
+                "fields": ("nextPageToken,files(id,name,mimeType,modifiedTime,md5Checksum,size)"),
                 "pageSize": "1000",
                 "supportsAllDrives": "true",
                 "includeItemsFromAllDrives": "true",

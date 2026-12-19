@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas import GrantedAgent
+from app.schemas.chat import GrantedAgent
 from app.services.quota import granted_agents_with_usage
 
 router = APIRouter(tags=["chat"])

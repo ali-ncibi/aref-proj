@@ -9,7 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.run_config import EVALUATION_FIELD
-from app.data.models import ProviderConfig, Run, UsageEvent, User
+from app.data.models.identity import User
+from app.data.models.providers import ProviderConfig
+from app.data.models.runs import Run
+from app.data.models.usage import UsageEvent
 from app.data.session import get_sessionmaker
 from app.data.tenant import reset_scope, set_tenant, tenant_ids
 from app.services.quota import public_token_key, token_key
@@ -46,9 +49,9 @@ async def record(
     await db.flush()
 
 
-_EVALUATION_FREE = func.coalesce(
-    Run.config_snapshot[EVALUATION_FIELD].as_boolean(), False
-).is_not(True)
+_EVALUATION_FREE = func.coalesce(Run.config_snapshot[EVALUATION_FIELD].as_boolean(), False).is_not(
+    True
+)
 
 
 def _filtered(
@@ -87,9 +90,7 @@ async def _prices(db: AsyncSession) -> Prices:
 
     embedding_row = (
         await db.execute(
-            select(ProviderConfig.input_price)
-            .where(ProviderConfig.kind == "embedding")
-            .limit(1)
+            select(ProviderConfig.input_price).where(ProviderConfig.kind == "embedding").limit(1)
         )
     ).first()
     embedding = None
@@ -272,9 +273,7 @@ async def refresh_redis_counters(redis: Any) -> int:
                     if user_id is None or agent_id is None:
                         continue
                     key = token_key(user_id, agent_id)
-                    await redis.set(
-                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
-                    )
+                    await redis.set(key, int(total), ex=settings.usage_rollup_ttl_days * 86400)
                     refreshed += 1
                 public_rows = (
                     await db.execute(
@@ -295,9 +294,7 @@ async def refresh_redis_counters(redis: Any) -> int:
                     if key_id is None or agent_id is None:
                         continue
                     key = public_token_key(tenant, key_id, agent_id)
-                    await redis.set(
-                        key, int(total), ex=settings.usage_rollup_ttl_days * 86400
-                    )
+                    await redis.set(key, int(total), ex=settings.usage_rollup_ttl_days * 86400)
                     refreshed += 1
         finally:
             await reset_scope(db)

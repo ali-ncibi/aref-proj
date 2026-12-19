@@ -1,6 +1,8 @@
-"""Public boundary to the agent runtime for the service layer."""
+"""Public boundary of the agent runtime.
 
-from __future__ import annotations
+Services import from this package root only; the submodules are internals.
+Enforced by scripts/check_layers.py.
+"""
 
 from app.agents.graph import (
     close_checkpointer,
@@ -10,11 +12,9 @@ from app.agents.graph import (
     invalidate,
 )
 from app.agents.runner import AgentRunner
-from app.core.run_types import RunOutcome
 
 __all__ = [
     "AgentRunner",
-    "RunOutcome",
     "close_checkpointer",
     "delete_thread",
     "delete_threads",

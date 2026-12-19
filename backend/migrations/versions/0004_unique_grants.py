@@ -22,7 +22,7 @@ def _merge_duplicates() -> None:
     rows = (
         conn.execute(
             sa.text(
-                'select id, subject_type, user_id, group_id, agent_id, '
+                "select id, subject_type, user_id, group_id, agent_id, "
                 "daily_message_limit, monthly_token_limit, allowed_tools, expires_at "
                 'from "grant" order by created_at, id'
             )
@@ -66,9 +66,7 @@ def _merge_duplicates() -> None:
             },
         )
         for row in group_rows[1:]:
-            conn.execute(
-                sa.text('delete from "grant" where id = :id'), {"id": row["id"]}
-            )
+            conn.execute(sa.text('delete from "grant" where id = :id'), {"id": row["id"]})
 
 
 def upgrade() -> None:

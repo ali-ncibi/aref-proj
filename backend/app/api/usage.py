@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas import UsageSummary
+from app.schemas.ops import UsageSummary
 from app.services import usage as usage_service
 from app.services.quota import month_start
 

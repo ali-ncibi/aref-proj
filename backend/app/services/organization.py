@@ -6,14 +6,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
 from app.core.organization_text import organization_block
-from app.data.models import Tenant
+from app.data.models.identity import Tenant
 from app.data.tenant import current_tenant
-from app.schemas import OrganizationOut, OrganizationUpdate
+from app.schemas.identity import OrganizationOut, OrganizationUpdate
 from app.services.audit import record
 
 
 class OrganizationError(DomainError):
     """An organization profile change is not valid."""
+
+    statuses = {"not_found": 404}
 
 
 async def organization_for(db: AsyncSession) -> str:

@@ -140,8 +140,6 @@ class IngestProgress:
         if loop is None or loop.is_closed():
             return
         try:
-            asyncio.run_coroutine_threadsafe(
-                write(self.document_id, payload, self.tenant_id), loop
-            )
+            asyncio.run_coroutine_threadsafe(write(self.document_id, payload, self.tenant_id), loop)
         except RuntimeError:
             pass

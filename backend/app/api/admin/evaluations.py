@@ -6,7 +6,7 @@ from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
-from app.schemas import (
+from app.schemas.evaluations import (
     EvalFeedbackUpdate,
     EvalQuestionCreate,
     EvalQuestionOut,
@@ -59,16 +59,12 @@ async def create_question(
 async def update_question(
     question_id: uuid.UUID, body: EvalQuestionUpdate, admin: AdminUser, db: DbSession
 ) -> EvalQuestionOut:
-    question = await service.update_question(
-        db, question_id, body.model_dump(exclude_unset=True)
-    )
+    question = await service.update_question(db, question_id, body.model_dump(exclude_unset=True))
     return EvalQuestionOut.model_validate(question)
 
 
 @router.delete("/questions/{question_id}", status_code=204)
-async def delete_question(
-    question_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> None:
+async def delete_question(question_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await service.delete_question(db, question_id)
 
 
@@ -98,27 +94,19 @@ async def list_runs(
 
 
 @router.post("/runs", response_model=EvalRunOut, status_code=201)
-async def start_run(
-    body: EvalRunCreate, admin: AdminUser, db: DbSession
-) -> EvalRunOut:
-    run = await service.start_run(
-        db, agent_id=body.agent_id, admin_id=admin.id, lang=body.lang
-    )
+async def start_run(body: EvalRunCreate, admin: AdminUser, db: DbSession) -> EvalRunOut:
+    run = await service.start_run(db, agent_id=body.agent_id, admin_id=admin.id, lang=body.lang)
     return _run_out(run)
 
 
 @router.get("/runs/{run_id}", response_model=EvalRunOut)
-async def get_run(
-    run_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> EvalRunOut:
+async def get_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRunOut:
     found = await service.get_run(db, run_id)
     return _run_out(found.run, found.stats)
 
 
 @router.post("/runs/{run_id}/stop", response_model=EvalRunOut)
-async def stop_run(
-    run_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> EvalRunOut:
+async def stop_run(run_id: uuid.UUID, admin: AdminUser, db: DbSession) -> EvalRunOut:
     found = await service.stop_run(db, run_id)
     return _run_out(found.run, found.stats)
 
@@ -144,7 +132,5 @@ async def list_results(
 async def set_feedback(
     result_id: uuid.UUID, body: EvalFeedbackUpdate, admin: AdminUser, db: DbSession
 ) -> EvalResultOut:
-    result = await service.set_feedback(
-        db, result_id, body.feedback, body.notes
-    )
+    result = await service.set_feedback(db, result_id, body.feedback, body.notes)
     return EvalResultOut.model_validate(result)

@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import UsageSummary
+from app.schemas.ops import UsageSummary
 from app.services import usage as usage_service
 
 router = APIRouter(prefix="/usage")

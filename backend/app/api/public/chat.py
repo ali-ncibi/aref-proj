@@ -13,7 +13,7 @@ from fastapi import APIRouter, Response
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import DbSession, PublicKey
-from app.schemas import (
+from app.schemas.public import (
     PublicAgentOut,
     PublicChatRequest,
     PublicChatResponse,
@@ -79,6 +79,4 @@ async def public_message_feedback(
     db: DbSession,
 ) -> PublicFeedbackOut:
     """Save a visitor's mark on an answer from the public chat."""
-    return await chat_service.save_feedback(
-        db, key, conversation_id, message_id, body
-    )
+    return await chat_service.save_feedback(db, key, conversation_id, message_id, body)

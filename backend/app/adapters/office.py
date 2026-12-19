@@ -19,6 +19,7 @@ from app.core.config import settings
 SHEET_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 SLIDE_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
+
 class NoText(Exception):
     """This file type has no text to show."""
 
@@ -70,9 +71,7 @@ def _xlsx_text(data: bytes) -> str:
                         position = int(raw)
                         cells.append(shared[position] if 0 <= position < len(shared) else "")
                     elif kind == "inlineStr":
-                        cells.append(
-                            "".join(node.text or "" for node in cell.iter(f"{SHEET_NS}t"))
-                        )
+                        cells.append("".join(node.text or "" for node in cell.iter(f"{SHEET_NS}t")))
                     else:
                         cells.append(raw or "")
                 line = " | ".join(cell for cell in cells if cell).strip()

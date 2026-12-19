@@ -8,9 +8,7 @@ from typing import Any
 from app.core.config import settings
 
 CITATION_DIGITS = rf"\d{{1,{len(str(settings.citation_max_number))}}}"
-CITATION_GROUP = re.compile(
-    rf"\[\s*({CITATION_DIGITS}(?:\s*[,;]\s*{CITATION_DIGITS})*)\s*\]"
-)
+CITATION_GROUP = re.compile(rf"\[\s*({CITATION_DIGITS}(?:\s*[,;]\s*{CITATION_DIGITS})*)\s*\]")
 
 
 def cited_numbers(text: str) -> set[int]:

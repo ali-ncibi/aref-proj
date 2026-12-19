@@ -101,9 +101,7 @@ def stack() -> Iterator[SimpleNamespace]:
         )
     finally:
         for tenant_id in tenant_ids:
-            response = platform.post(
-                f"/platform/tenants/{tenant_id}/purge", json={"confirm": True}
-            )
+            response = platform.post(f"/platform/tenants/{tenant_id}/purge", json={"confirm": True})
             assert response.status_code == 200, response.text
         for client in clients:
             client.close()

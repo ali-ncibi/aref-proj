@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from app.data.models import RunStep
+from app.data.models.runs import RunStep
 from app.data.tenant import SessionFactory
 
 Step = dict[str, Any]

@@ -12,12 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.queue import enqueue_evaluation, get_pool
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.data.models import Agent, Document, EvalQuestion, EvalResult, EvalRun
+from app.data.models.agents import Agent
+from app.data.models.evaluations import EvalQuestion, EvalResult, EvalRun
+from app.data.models.knowledge import Document
 from app.services.evaluations import recover_stale_runs, stop_key
 
 
 class EvaluationAdminError(DomainError):
     """An evaluation admin use case failed."""
+
+    statuses = {"not_found": 404, "already_running": 409}
 
 
 @dataclass
@@ -57,21 +61,15 @@ async def _run_or_raise(db: AsyncSession, run_id: uuid.UUID) -> EvalRun:
     return run
 
 
-async def _document_or_raise(
-    db: AsyncSession, document_id: uuid.UUID | None
-) -> None:
+async def _document_or_raise(db: AsyncSession, document_id: uuid.UUID | None) -> None:
     """A missing document would make recall impossible to score."""
     if document_id is None:
         return
     if await db.get(Document, document_id) is None:
-        raise EvaluationAdminError(
-            "unknown_document", "This document does not exist."
-        )
+        raise EvaluationAdminError("unknown_document", "This document does not exist.")
 
 
-async def _run_stats(
-    db: AsyncSession, run_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, dict[str, int]]:
+async def _run_stats(db: AsyncSession, run_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
     """Answer correctness and retrieval hit counts for a page of runs."""
     if not run_ids:
         return {}
@@ -79,12 +77,8 @@ async def _run_stats(
         await db.execute(
             select(
                 EvalResult.run_id,
-                func.count(EvalResult.id)
-                .filter(EvalResult.correct.is_not(None))
-                .label("scored"),
-                func.count(EvalResult.id)
-                .filter(EvalResult.correct.is_(True))
-                .label("correct"),
+                func.count(EvalResult.id).filter(EvalResult.correct.is_not(None)).label("scored"),
+                func.count(EvalResult.id).filter(EvalResult.correct.is_(True)).label("correct"),
                 func.count(EvalResult.id)
                 .filter(EvalResult.retrieval_hit.is_not(None))
                 .label("retrieval_total"),
@@ -107,9 +101,7 @@ async def _run_stats(
     }
 
 
-async def list_questions(
-    db: AsyncSession, agent_id: uuid.UUID, lang: str
-) -> list[EvalQuestion]:
+async def list_questions(db: AsyncSession, agent_id: uuid.UUID, lang: str) -> list[EvalQuestion]:
     return list(
         (
             await db.scalars(
@@ -236,9 +228,7 @@ async def start_run(
     await _agent_or_raise(db, agent_id)
     await recover_stale_runs(await get_pool(), agent_id)
     running = await db.scalar(
-        select(EvalRun.id).where(
-            EvalRun.agent_id == agent_id, EvalRun.status == "running"
-        )
+        select(EvalRun.id).where(EvalRun.agent_id == agent_id, EvalRun.status == "running")
     )
     if running is not None:
         raise EvaluationAdminError(
@@ -306,9 +296,7 @@ async def list_results(
     offset = max(0, offset)
     total = (
         await db.scalar(
-            select(func.count())
-            .select_from(EvalResult)
-            .where(EvalResult.run_id == run_id)
+            select(func.count()).select_from(EvalResult).where(EvalResult.run_id == run_id)
         )
     ) or 0
     rows = list(

@@ -19,7 +19,7 @@ from typing import Any, Protocol
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import Tenant
+from app.data.models.identity import Tenant
 from app.data.session import current_scope, get_sessionmaker, set_scope
 
 _current: ContextVar[uuid.UUID | None] = ContextVar("tenant_id", default=None)

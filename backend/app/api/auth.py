@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from app.api.deps import CurrentUser, DbSession, reset_scope
 from app.core.config import settings
 from app.core.security import create_session_token
-from app.schemas import GrantSummary, LoginRequest, MeOut, TenantSummary, UserOut
+from app.schemas.identity import GrantSummary, LoginRequest, MeOut, TenantSummary, UserOut
 from app.services.auth import (
     ProfileData,
     finish_oidc_login,

@@ -77,9 +77,7 @@ def _to_text(html: str) -> tuple[str, str]:
     return title, text
 
 
-async def _fetch(
-    client: httpx.AsyncClient, url: str
-) -> tuple[str, str, str]:
+async def _fetch(client: httpx.AsyncClient, url: str) -> tuple[str, str, str]:
     """Return (body, final url, content type). Follow redirects by hand to check each hop."""
     current = url
     for _ in range(settings.read_url_max_redirects + 1):
@@ -94,9 +92,7 @@ async def _fetch(
                 current = urljoin(str(response.url), location)
                 continue
             response.raise_for_status()
-            content_type = (
-                response.headers.get("content-type", "").split(";")[0].strip().lower()
-            )
+            content_type = response.headers.get("content-type", "").split(";")[0].strip().lower()
             chunks: list[bytes] = []
             size = 0
             async for chunk in response.aiter_bytes():
@@ -105,9 +101,11 @@ async def _fetch(
                     raise ValueError("The page is too large.")
                 chunks.append(chunk)
             encoding = response.charset_encoding or "utf-8"
-            return b"".join(chunks).decode(encoding, errors="replace"), str(
-                response.url
-            ), content_type
+            return (
+                b"".join(chunks).decode(encoding, errors="replace"),
+                str(response.url),
+                content_type,
+            )
     raise ValueError("Too many redirects.")
 
 

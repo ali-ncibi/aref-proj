@@ -28,9 +28,7 @@ def upgrade() -> None:
         sa.Column("feedback_note", sa.Text(), nullable=False, server_default=""),
     )
     op.add_column("message", sa.Column("feedback_by", sa.Uuid(), nullable=True))
-    op.add_column(
-        "message", sa.Column("feedback_at", sa.DateTime(timezone=True), nullable=True)
-    )
+    op.add_column("message", sa.Column("feedback_at", sa.DateTime(timezone=True), nullable=True))
     op.create_foreign_key(
         "fk_message_feedback_by_user",
         "message",
@@ -39,9 +37,7 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
-    op.create_check_constraint(
-        "ck_message_feedback", "message", "feedback in ('', 'up', 'down')"
-    )
+    op.create_check_constraint("ck_message_feedback", "message", "feedback in ('', 'up', 'down')")
 
 
 def downgrade() -> None:

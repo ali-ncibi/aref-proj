@@ -117,9 +117,7 @@ async def request_json(
         if pacer is not None:
             await pacer.wait()
         try:
-            response = await client.request(
-                method, url, headers=headers, json=json, params=params
-            )
+            response = await client.request(method, url, headers=headers, json=json, params=params)
         except httpx.HTTPError as exc:
             if attempt + 1 < total:
                 delay = max(2.0, base_delay) * (attempt + 1)

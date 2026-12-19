@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.agents.registry import build_tools
 from app.agents.tools.base import ToolContext
-from app.data.models import Agent, AgentTool, AgentVersion, User
+from app.data.models.agents import Agent, AgentTool, AgentVersion
+from app.data.models.identity import User
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -137,4 +138,3 @@ async def test_web_search_is_offered_until_declared(env: Env) -> None:
 
     await declare(env, "web_search")
     assert await build(env, with_scopes=False) == {"web_search"}
-

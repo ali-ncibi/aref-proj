@@ -14,7 +14,7 @@ from app.agents.prompts import (
 )
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 
 class SearchArgs(BaseModel):
@@ -27,9 +27,7 @@ def build_web_search_tool(
     provider: ProviderConfig | ProviderSnapshot | None,
 ) -> BaseTool:
     async def search(query: str, max_results: int = 5) -> str:
-        key = ctx.call_key(
-            {"query": " ".join(query.lower().split()), "max_results": max_results}
-        )
+        key = ctx.call_key({"query": " ".join(query.lower().split()), "max_results": max_results})
         cached = ctx.cached_call("web_search", key)
         if cached is not None:
             return cached
@@ -43,9 +41,7 @@ def build_web_search_tool(
         else:
             lines = []
             for index, item in enumerate(results, start=1):
-                lines.append(
-                    f"[{index}] {item['title']} ({item['url']})\n{item['content'][:900]}"
-                )
+                lines.append(f"[{index}] {item['title']} ({item['url']})\n{item['content'][:900]}")
             text = "\n\n".join(lines)
         ctx.save_call("web_search", key, text)
         return text

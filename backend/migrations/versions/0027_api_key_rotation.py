@@ -19,12 +19,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        "api_key", sa.Column("previous_key_hash", sa.String(length=64), nullable=True)
-    )
-    op.add_column(
-        "api_key", sa.Column("previous_key_prefix", sa.String(length=32), nullable=True)
-    )
+    op.add_column("api_key", sa.Column("previous_key_hash", sa.String(length=64), nullable=True))
+    op.add_column("api_key", sa.Column("previous_key_prefix", sa.String(length=32), nullable=True))
     op.add_column(
         "api_key",
         sa.Column("previous_key_expires_at", sa.DateTime(timezone=True), nullable=True),

@@ -13,12 +13,14 @@ from app.adapters.oidc import OidcError as OidcError
 from app.core.errors import DomainError
 from app.core.security import verify_password
 from app.data.grants import EffectiveGrant, resolve_all
-from app.data.models import Tenant, TenantDomain, User
+from app.data.models.identity import Tenant, TenantDomain, User
 from app.data.tenant import set_auth_scope, set_platform, set_tenant
 
 
 class AuthError(DomainError):
     """A sign-in or profile use case failed."""
+
+    statuses = {"bad_credentials": 401, "tenant_disabled": 403, "inactive": 403}
 
 
 @dataclass
@@ -54,9 +56,7 @@ async def _profile(db: AsyncSession, user: User) -> ProfileData:
     )
 
 
-async def login_with_password(
-    db: AsyncSession, email_input: str, password: str
-) -> ProfileData:
+async def login_with_password(db: AsyncSession, email_input: str, password: str) -> ProfileData:
     """Find the user, check the password and set the DB scope.
 
     The route resets the request scope after it builds the response from the
@@ -75,9 +75,7 @@ async def login_with_password(
         user = None
     if user is None:
         user = await db.scalar(
-            select(User).where(
-                func.lower(User.email) == email, User.is_platform_admin.is_(True)
-            )
+            select(User).where(func.lower(User.email) == email, User.is_platform_admin.is_(True))
         )
     if user is None or not verify_password(password, user.password_hash):
         raise AuthError("bad_credentials", "Email or password is not correct.")
@@ -104,6 +102,4 @@ async def finish_oidc_login(
     db: AsyncSession, *, code: str, state: str, stored_state: str | None
 ) -> User:
     """Finish sign-in from the identity provider and return the user."""
-    return await oidc.finish_login(
-        db, code=code, state=state, stored_state=stored_state
-    )
+    return await oidc.finish_login(db, code=code, state=state, stored_state=stored_state)

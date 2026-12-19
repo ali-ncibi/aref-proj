@@ -59,9 +59,7 @@ class Storage:
             for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
                 keys = [{"Key": item["Key"]} for item in page.get("Contents", [])]
                 if keys:
-                    self._client.delete_objects(
-                        Bucket=self.bucket, Delete={"Objects": keys}
-                    )
+                    self._client.delete_objects(Bucket=self.bucket, Delete={"Objects": keys})
                     removed += len(keys)
             return removed
 

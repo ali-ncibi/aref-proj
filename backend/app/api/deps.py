@@ -15,7 +15,7 @@ from app.adapters.public_access import origin_allowed
 from app.core.config import settings
 from app.core.security import decode_session_token, hash_api_key
 from app.data.grants import EffectiveGrant, resolve_grant
-from app.data.models import ApiKey, Tenant, User
+from app.data.models.identity import ApiKey, Tenant, User
 from app.data.session import get_db
 from app.data.tenant import reset_scope, set_auth_scope, set_platform, set_tenant
 
@@ -120,8 +120,6 @@ StaffUser = Annotated[User, Depends(require_staff)]
 PlatformUser = Annotated[User, Depends(require_platform)]
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 AgentGrant = Annotated[EffectiveGrant, Depends(agent_access)]
-
-
 
 
 def _public_unauthorized() -> HTTPException:

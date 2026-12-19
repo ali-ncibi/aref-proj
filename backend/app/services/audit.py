@@ -9,7 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.data.models import AuditEvent, ConversationView
+from app.data.models.audit import AuditEvent
+from app.data.models.conversations import ConversationView
 from app.data.tenant import current_tenant
 
 
@@ -67,21 +68,17 @@ async def list_conversation_views(
         conditions.append(ConversationView.agent_name == agent_name)
     if since is not None:
         conditions.append(
-            ConversationView.viewed_at
-            >= datetime.combine(since, time.min, tzinfo=UTC)
+            ConversationView.viewed_at >= datetime.combine(since, time.min, tzinfo=UTC)
         )
     if until is not None:
         conditions.append(
-            ConversationView.viewed_at
-            <= datetime.combine(until, time.max, tzinfo=UTC)
+            ConversationView.viewed_at <= datetime.combine(until, time.max, tzinfo=UTC)
         )
 
     limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
     total = (
-        await db.scalar(
-            select(func.count()).select_from(ConversationView).where(*conditions)
-        )
+        await db.scalar(select(func.count()).select_from(ConversationView).where(*conditions))
     ) or 0
     rows = list(
         (
@@ -94,9 +91,7 @@ async def list_conversation_views(
             )
         ).all()
     )
-    return ConversationViewPageData(
-        rows=rows, total=total, limit=limit, offset=offset
-    )
+    return ConversationViewPageData(rows=rows, total=total, limit=limit, offset=offset)
 
 
 async def list_audit_events(
@@ -107,9 +102,7 @@ async def list_audit_events(
 ) -> AuditEventPageData:
     limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
-    total = (
-        await db.scalar(select(func.count()).select_from(AuditEvent))
-    ) or 0
+    total = (await db.scalar(select(func.count()).select_from(AuditEvent))) or 0
     rows = list(
         (
             await db.scalars(
@@ -120,9 +113,7 @@ async def list_audit_events(
             )
         ).all()
     )
-    return AuditEventPageData(
-        rows=rows, total=total, limit=limit, offset=offset
-    )
+    return AuditEventPageData(rows=rows, total=total, limit=limit, offset=offset)
 
 
 async def conversation_view_filters(db: AsyncSession) -> ConversationViewFiltersData:

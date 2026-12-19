@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import ProviderKindOut, ProviderOut, ProviderUpdate
+from app.schemas.providers import ProviderKindOut, ProviderOut, ProviderUpdate
 from app.services import providers as provider_service
 
 router = APIRouter(prefix="/providers")
@@ -39,7 +39,5 @@ async def clear_provider_route(
 
 
 @router.post("/{provider_id}/test")
-async def test_provider(
-    provider_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> dict:
+async def test_provider(provider_id: uuid.UUID, admin: AdminUser, db: DbSession) -> dict:
     return await provider_service.test_provider_by_id(db, provider_id)

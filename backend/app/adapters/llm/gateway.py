@@ -16,7 +16,7 @@ from app.adapters.llm.web_search import Result as SearchResult
 from app.adapters.llm.web_search import run_web_search
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 ProviderLike = ProviderConfig | ProviderSnapshot | None
 

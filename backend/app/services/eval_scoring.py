@@ -13,7 +13,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.adapters.llm.gateway import LLMGateway
-from app.data.models import EvalQuestion
+from app.data.models.evaluations import EvalQuestion
 
 log = logging.getLogger(__name__)
 
@@ -91,9 +91,7 @@ def check_numeric(reference: str, answer: str) -> CorrectnessResult:
         return CorrectnessResult(None, "", "The reference answer has no number to compare.")
     for value in expected:
         if not any(
-            math.isclose(
-                float(value), float(candidate), rel_tol=_NUMERIC_REL_TOL, abs_tol=1e-6
-            )
+            math.isclose(float(value), float(candidate), rel_tol=_NUMERIC_REL_TOL, abs_tol=1e-6)
             for candidate in actual
         ):
             return CorrectnessResult(
@@ -178,9 +176,7 @@ async def check_with_model(
         )
     text = _message_text(response.content).strip()
     if not text:
-        return CorrectnessResult(
-            None, "model", "", error="The answer check returned no verdict."
-        )
+        return CorrectnessResult(None, "model", "", error="The answer check returned no verdict.")
     correct, reason = parse_verdict(text)
     meta = getattr(response, "usage_metadata", None) or {}
     return CorrectnessResult(
@@ -206,9 +202,7 @@ async def check_correctness(
     if not reference or not answer:
         return CorrectnessResult()
     if normalize_answer(answer) == normalize_answer(reference):
-        return CorrectnessResult(
-            True, "exact", "The answer matches the reference answer exactly."
-        )
+        return CorrectnessResult(True, "exact", "The answer matches the reference answer exactly.")
     if is_numeric_reference(reference):
         return check_numeric(reference, answer)
     return await check_with_model(

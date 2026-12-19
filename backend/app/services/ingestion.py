@@ -13,7 +13,7 @@ from app.adapters.ingestion.parsers import parse
 from app.adapters.llm.gateway import LLMGateway
 from app.adapters.storage import Storage
 from app.core.config import settings
-from app.data.models import Chunk, Document
+from app.data.models.knowledge import Chunk, Document
 from app.data.tenant import open_row_scope, scoped_session
 from app.services import ingest_progress
 from app.services import usage as usage_service

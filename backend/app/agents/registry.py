@@ -18,7 +18,8 @@ from app.agents.tools.rag import build_rag_tool
 from app.agents.tools.read_url import build_read_url_tool
 from app.agents.tools.web_search import build_web_search_tool
 from app.core.config import settings
-from app.data.models import AgentTool, AgentVersion, McpServer, McpTool
+from app.data.models.agents import AgentTool, AgentVersion
+from app.data.models.tools import McpServer, McpTool
 
 log = logging.getLogger(__name__)
 

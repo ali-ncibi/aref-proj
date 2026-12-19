@@ -50,9 +50,7 @@ async def enqueue_ingest(document_id: uuid.UUID) -> bool:
             f"arq:result:{job_id}",
             f"arq:in-progress:{job_id}",
         )
-        job = await pool.enqueue_job(
-            "ingest_document", str(document_id), _job_id=job_id
-        )
+        job = await pool.enqueue_job("ingest_document", str(document_id), _job_id=job_id)
         return job is not None
     except Exception as exc:
         log.error("could not enqueue ingestion for %s: %s", document_id, exc)

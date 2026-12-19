@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas import (
+from app.schemas.chat import (
     ChatMessageOut,
     ConversationCreate,
     ConversationDetail,
@@ -53,16 +53,12 @@ async def rename_conversation(
     user: CurrentUser,
     db: DbSession,
 ) -> ConversationOut:
-    conversation = await rename_user_conversation(
-        db, conversation_id, user.id, body.title
-    )
+    conversation = await rename_user_conversation(db, conversation_id, user.id, body.title)
     return ConversationOut.model_validate(conversation)
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
-async def delete_conversation(
-    conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
-) -> None:
+async def delete_conversation(conversation_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
     await delete_user_conversation(db, conversation_id, user.id)
 
 

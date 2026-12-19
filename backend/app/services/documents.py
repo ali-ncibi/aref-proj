@@ -13,7 +13,9 @@ from app.adapters.queue import enqueue_ingest
 from app.adapters.storage import Storage, document_key
 from app.core.errors import DomainError
 from app.data.grants import resolve_all
-from app.data.models import AgentKnowledgeBase, AgentVersion, Chunk, Document, User
+from app.data.models.agents import AgentKnowledgeBase, AgentVersion
+from app.data.models.identity import User
+from app.data.models.knowledge import Chunk, Document
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +26,9 @@ class DocumentStorageError(Exception):
 
 class DocumentAccessError(DomainError):
     """A user may not see a document, or it does not exist."""
+
+    statuses = {"no_grant": 403}
+    default_status = 404
 
 
 async def allowed_knowledge_bases(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
@@ -49,9 +54,7 @@ async def allowed_knowledge_bases(db: AsyncSession, user_id: uuid.UUID) -> set[u
     return set(rows.all())
 
 
-async def document_for_user(
-    db: AsyncSession, user: User, document_id: uuid.UUID
-) -> Document:
+async def document_for_user(db: AsyncSession, user: User, document_id: uuid.UUID) -> Document:
     """Load a document and check that this user may open it."""
     document = await db.get(Document, document_id)
     if document is None:

@@ -10,13 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.redis import get_redis
 from app.core.errors import DomainError
 from app.data.grants import EffectiveGrant, granted_agents
-from app.data.models import Agent, UsageEvent
+from app.data.models.agents import Agent
+from app.data.models.usage import UsageEvent
 from app.data.tenant import current_tenant
 from app.services import tenant_limits
 
 
 class QuotaError(DomainError):
     """A quota or usage limit blocks the request."""
+
+    default_status = 403
 
 
 def _scope() -> str:
@@ -203,9 +206,7 @@ async def public_precheck(db: AsyncSession, key) -> None:
     if key.daily_message_limit is not None:
         used = await public_messages_used_today(db, key.tenant_id, key.id, key.agent_id)
         if used >= key.daily_message_limit:
-            raise QuotaError(
-                "quota_messages", "This key reached its daily message limit."
-            )
+            raise QuotaError("quota_messages", "This key reached its daily message limit.")
     if key.monthly_token_limit is not None:
         used = await public_tokens_used_this_month(db, key.tenant_id, key.id, key.agent_id)
         if used >= key.monthly_token_limit:

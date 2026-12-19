@@ -9,7 +9,9 @@ from datetime import UTC, datetime
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import Agent, Grant, GroupMember
+from app.data.models.agents import Agent
+from app.data.models.grants import Grant
+from app.data.models.identity import GroupMember
 
 
 @dataclass

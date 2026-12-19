@@ -23,7 +23,7 @@ from app.agents.prompt import prompt_for
 from app.agents.registry import build_tools
 from app.agents.tools.base import ToolContext
 from app.core.run_types import RunOutcome
-from app.data.models import AgentVersion
+from app.data.models.agents import AgentVersion
 from app.data.tenant import SessionFactory
 
 log = logging.getLogger(__name__)
@@ -241,9 +241,7 @@ class AgentRunner:
         except (ProviderNotConfigured, RerankError) as exc:
             log.warning("Run %s provider failure: %s", run_id, exc)
             code = (
-                "provider_missing"
-                if isinstance(exc, ProviderNotConfigured)
-                else "provider_failure"
+                "provider_missing" if isinstance(exc, ProviderNotConfigured) else "provider_failure"
             )
             yield _fail(outcome, str(exc), code)
         except Exception as exc:

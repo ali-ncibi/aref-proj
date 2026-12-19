@@ -5,21 +5,20 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import (
+from app.schemas.agents import (
     AgentCreate,
     AgentDetail,
     AgentOut,
     AgentUpdate,
     AgentVersionRestore,
     PlaygroundRequest,
-    PlaygroundResult,
-    QuotaOut,
-    RunOut,
 )
+from app.schemas.playground import PlaygroundResult, QuotaOut, RunOut
 from app.services import agents as agent_service
 from app.services.playground import agent_quota, agent_runs, run_playground
 
 router = APIRouter(prefix="/agents")
+
 
 @router.get("", response_model=list[AgentOut])
 async def list_agents(admin: AdminUser, db: DbSession) -> list[AgentOut]:
@@ -27,9 +26,7 @@ async def list_agents(admin: AdminUser, db: DbSession) -> list[AgentOut]:
 
 
 @router.post("", response_model=AgentDetail, status_code=201)
-async def create_agent(
-    body: AgentCreate, admin: AdminUser, db: DbSession
-) -> AgentDetail:
+async def create_agent(body: AgentCreate, admin: AdminUser, db: DbSession) -> AgentDetail:
     return await agent_service.create_agent(
         db,
         name=body.name,
@@ -39,9 +36,7 @@ async def create_agent(
 
 
 @router.get("/{agent_id}", response_model=AgentDetail)
-async def get_agent(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> AgentDetail:
+async def get_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
     return await agent_service.get_agent(db, agent_id)
 
 
@@ -77,9 +72,7 @@ async def restore_version(
 
 
 @router.post("/{agent_id}/publish", response_model=AgentDetail)
-async def publish_agent(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> AgentDetail:
+async def publish_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
     return await agent_service.publish_agent(db, agent_id, admin.id)
 
 
@@ -92,38 +85,28 @@ async def playground(
 
 
 @router.get("/{agent_id}/quota", response_model=QuotaOut)
-async def agent_quota_route(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> QuotaOut:
+async def agent_quota_route(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> QuotaOut:
     """The admin's own usage for this agent, shown in the playground."""
     await agent_service.get_agent(db, agent_id)
     return await agent_quota(db, admin.id, agent_id)
 
 
 @router.get("/{agent_id}/runs", response_model=list[RunOut])
-async def agent_runs_route(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> list[RunOut]:
+async def agent_runs_route(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> list[RunOut]:
     await agent_service.get_agent(db, agent_id)
     return await agent_runs(db, agent_id)
 
 
 @router.post("/{agent_id}/archive", response_model=AgentDetail)
-async def archive_agent(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> AgentDetail:
+async def archive_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
     return await agent_service.archive_agent(db, agent_id)
 
 
 @router.post("/{agent_id}/restore", response_model=AgentDetail)
-async def restore_agent(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> AgentDetail:
+async def restore_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> AgentDetail:
     return await agent_service.restore_agent(db, agent_id)
 
 
 @router.delete("/{agent_id}", status_code=204)
-async def delete_agent(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> None:
+async def delete_agent(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await agent_service.delete_agent(db, agent_id)

@@ -11,11 +11,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.data.models import Agent, ApiKey, Conversation, ConversationView, Message, User
+from app.data.models.agents import Agent
+from app.data.models.conversations import Conversation, ConversationView, Message
+from app.data.models.identity import ApiKey, User
 
 
 class ConversationAdminError(DomainError):
     """A conversation admin use case cannot be completed."""
+
+    statuses = {"not_found": 404}
+    default_status = 404
 
 
 @dataclass
@@ -63,13 +68,9 @@ async def list_admin_conversations(
     if user_id is not None:
         conditions.append(Conversation.user_id == user_id)
     if since is not None:
-        conditions.append(
-            Conversation.created_at >= datetime.combine(since, time.min, tzinfo=UTC)
-        )
+        conditions.append(Conversation.created_at >= datetime.combine(since, time.min, tzinfo=UTC))
     if until is not None:
-        conditions.append(
-            Conversation.created_at <= datetime.combine(until, time.max, tzinfo=UTC)
-        )
+        conditions.append(Conversation.created_at <= datetime.combine(until, time.max, tzinfo=UTC))
 
     limit = min(max(limit, 1), settings.page_size)
     offset = max(offset, 0)
@@ -90,9 +91,7 @@ async def list_admin_conversations(
             .where(*conditions)
         )
     ) or 0
-    has_message = (
-        select(Message.id).where(Message.conversation_id == Conversation.id).exists()
-    )
+    has_message = select(Message.id).where(Message.conversation_id == Conversation.id).exists()
     total_with_messages = (
         await db.scalar(
             select(func.count())

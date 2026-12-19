@@ -12,7 +12,8 @@ from app.adapters.llm.rerank import rerank
 from app.adapters.llm.vendors import ProviderSnapshot, require_provider_configured
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.data.models import Chunk, Document, ProviderConfig
+from app.data.models.knowledge import Chunk, Document
+from app.data.models.providers import ProviderConfig
 
 _WORD = re.compile(r"\w+(?:-\w+)*", re.UNICODE)
 

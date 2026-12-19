@@ -15,7 +15,7 @@ from app.agents.prompts import (
 )
 from app.agents.tools.base import ToolContext
 from app.core.config import settings
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 
 class RagArgs(BaseModel):

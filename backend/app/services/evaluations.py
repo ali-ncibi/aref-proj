@@ -14,14 +14,9 @@ from sqlalchemy import select
 from app.adapters.llm.gateway import LLMGateway
 from app.core.config import settings
 from app.core.run_config import evaluation_config
-from app.data.models import (
-    Agent,
-    AgentVersion,
-    EvalQuestion,
-    EvalResult,
-    EvalRun,
-    User,
-)
+from app.data.models.agents import Agent, AgentVersion
+from app.data.models.evaluations import EvalQuestion, EvalResult, EvalRun
+from app.data.models.identity import User
 from app.data.tenant import open_row_scope, scoped_session
 from app.services.agent_config import scopes_for
 from app.services.agent_run import (
@@ -156,9 +151,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
 
         answered = set(
             (
-                await db.scalars(
-                    select(EvalResult.question_id).where(EvalResult.run_id == run_id)
-                )
+                await db.scalars(select(EvalResult.question_id).where(EvalResult.run_id == run_id))
             ).all()
         )
         stmt = select(EvalQuestion).where(
@@ -259,18 +252,12 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                 outcome.prompt_tokens += correctness.prompt_tokens
                 outcome.completion_tokens += correctness.completion_tokens
                 outcome.error = (
-                    truncation_error(outcome.truncated)
-                    or citation_error
-                    or correctness.error
+                    truncation_error(outcome.truncated) or citation_error or correctness.error
                 )
                 correct = correctness.correct
                 score_method = correctness.method
                 score_reason = correctness.reason
-                passed = (
-                    bool(outcome.text.strip())
-                    and not outcome.error
-                    and correct is not False
-                )
+                passed = bool(outcome.text.strip()) and not outcome.error and correct is not False
 
                 await finish_run(
                     db,
@@ -279,9 +266,7 @@ async def run_evaluation(run_id: uuid.UUID, redis: ArqRedis | None) -> None:
                     agent_id=agent_id,
                     user_id=user_id,
                     passed=passed,
-                    error_override=(
-                        outcome.error or (score_reason if correct is False else None)
-                    ),
+                    error_override=(outcome.error or (score_reason if correct is False else None)),
                 )
                 await db.commit()
         except Exception as exc:

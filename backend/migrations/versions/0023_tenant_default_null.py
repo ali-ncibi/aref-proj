@@ -61,6 +61,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     for table in TABLES:
         op.execute(
-                        f'ALTER TABLE "{table}" ALTER COLUMN tenant_id '
-            'SET DEFAULT current_setting(\'app.tenant_id\', true)::uuid'
+            f'ALTER TABLE "{table}" ALTER COLUMN tenant_id '
+            "SET DEFAULT current_setting('app.tenant_id', true)::uuid"
         )

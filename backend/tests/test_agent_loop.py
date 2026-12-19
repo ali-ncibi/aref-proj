@@ -138,9 +138,7 @@ async def test_tool_calls_route_to_tools_then_back_to_the_model() -> None:
     assert types == ["human", "ai", "tool", "tool", "ai"]
     assert result["messages"][-1].content == "final answer"
 
-    tool_messages = [
-        message for message in model.seen[1] if isinstance(message, ToolMessage)
-    ]
+    tool_messages = [message for message in model.seen[1] if isinstance(message, ToolMessage)]
     assert [message.tool_call_id for message in tool_messages] == ["c1", "c2"]
     assert tool_messages[0].content == "document text"
     assert "not available for this user" in tool_messages[1].content
@@ -300,9 +298,7 @@ async def test_checkpoint_resume_continues_the_same_thread_across_turns(
     ]
 
     second = config("resume-thread", "Prompt two")
-    result = await graph.ainvoke(
-        {"messages": [HumanMessage(content="q2")]}, config=second
-    )
+    result = await graph.ainvoke({"messages": [HumanMessage(content="q2")]}, config=second)
 
     assert model.calls == 3
     assert tool.calls == [{}]

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.queue import WORKER_HEALTH_KEY, get_pool
 from app.core.config import settings
-from app.schemas import HealthCheck, HealthReport
+from app.schemas.ops import HealthCheck, HealthReport
 
 WORKER_INTERVAL_SECONDS = settings.worker_health_interval + 1
 
@@ -92,7 +92,5 @@ async def system_health(db: AsyncSession) -> HealthReport:
     except Exception as exc:
         checks.append(HealthCheck(name="Worker", ok=False, detail=str(exc)[:200]))
 
-    status: Literal["ok", "degraded"] = (
-        "ok" if all(check.ok for check in checks) else "degraded"
-    )
+    status: Literal["ok", "degraded"] = "ok" if all(check.ok for check in checks) else "degraded"
     return HealthReport(status=status, checks=checks)

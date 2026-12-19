@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters import public_access
 from app.core.errors import DomainError
-from app.data.models import Agent, AgentVersion, ApiKey, Conversation, Message
-from app.schemas import (
+from app.data.models.agents import Agent, AgentVersion
+from app.data.models.conversations import Conversation, Message
+from app.data.models.identity import ApiKey
+from app.schemas.public import (
     PublicAgentOut,
     PublicChatRequest,
     PublicChatResponse,
@@ -39,6 +41,24 @@ from app.services.quota import QuotaError
 class PublicChatError(DomainError):
     """A public chat request is blocked or cannot finish."""
 
+    statuses = {
+        "not_published": 404,
+        "empty_message": 400,
+        "rate_limited": 429,
+        "stale_conversation": 409,
+        "conversation_not_found": 404,
+        "not_found": 404,
+        "quota_messages": 429,
+        "quota_tokens": 429,
+        "limit_daily_messages": 429,
+        "limit_monthly_tokens": 429,
+        "limit_storage": 429,
+        "limit_users": 429,
+        "message_not_found": 404,
+        "not_answer": 400,
+    }
+    default_status = 502
+
 
 @dataclass
 class PublicChatPlan:
@@ -61,11 +81,7 @@ class PublicChatResult:
 
 async def _published_agent(db: AsyncSession, key: ApiKey) -> tuple[Agent, AgentVersion]:
     agent = await db.get(Agent, key.agent_id)
-    if (
-        agent is None
-        or agent.status != "published"
-        or agent.published_version_id is None
-    ):
+    if agent is None or agent.status != "published" or agent.published_version_id is None:
         raise PublicChatError("not_published", "This agent is not available.")
     version = await db.get(AgentVersion, agent.published_version_id)
     if version is None:
@@ -118,10 +134,7 @@ async def conversation_messages(
                 role="assistant" if is_answer else "user",
                 content=content,
                 citations=(
-                    [
-                        PublicCitation(**public_citation(item))
-                        for item in (row.citations or [])
-                    ]
+                    [PublicCitation(**public_citation(item)) for item in (row.citations or [])]
                     if is_answer
                     else []
                 ),
@@ -131,9 +144,7 @@ async def conversation_messages(
     return PublicConversationOut(id=conversation.id, messages=messages)
 
 
-async def prepare_chat(
-    db: AsyncSession, key: ApiKey, body: PublicChatRequest
-) -> PublicChatPlan:
+async def prepare_chat(db: AsyncSession, key: ApiKey, body: PublicChatRequest) -> PublicChatPlan:
     """Check limits, origin rules and quotas before a stream starts."""
     text = body.message.strip()
     if not text:
@@ -191,9 +202,7 @@ async def prepare_chat(
     )
 
 
-async def complete_chat(
-    db: AsyncSession, key: ApiKey, plan: PublicChatPlan
-) -> PublicChatResult:
+async def complete_chat(db: AsyncSession, key: ApiKey, plan: PublicChatPlan) -> PublicChatResult:
     """Run the agent to completion and collect one non-streaming answer."""
     run_id: uuid.UUID | None = None
     message_id: uuid.UUID | None = None

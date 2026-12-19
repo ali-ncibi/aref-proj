@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, UploadFile
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import (
+from app.schemas.knowledge import (
     CategoryCreate,
     CategoryOut,
     DocumentOut,
@@ -112,9 +112,7 @@ async def upload_document(
 
 
 @router.post("/bases/{kb_id}/reindex", response_model=ReindexOut)
-async def reindex_knowledge_base(
-    kb_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> ReindexOut:
+async def reindex_knowledge_base(kb_id: uuid.UUID, admin: AdminUser, db: DbSession) -> ReindexOut:
     """Re-parse every document of one knowledge base with the current parser."""
     queued = await knowledge_service.reindex_knowledge_base(db, kb_id)
     return ReindexOut(queued=queued)

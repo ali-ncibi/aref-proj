@@ -12,7 +12,7 @@ from app.adapters.llm.errors import ProviderNotConfigured
 from app.adapters.llm.vendors import ProviderSnapshot, require_provider_configured
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 log = logging.getLogger(__name__)
 
@@ -65,9 +65,7 @@ async def embed_texts(
     except ProviderNotConfigured:
         raise
     except Exception as exc:
-        raise EmbeddingError(
-            f"The embedding provider could not be reached: {exc}"
-        ) from exc
+        raise EmbeddingError(f"The embedding provider could not be reached: {exc}") from exc
     if len(vectors) != len(texts):
         raise EmbeddingError("The embedding provider returned a different number of vectors.")
     tokens = _estimate_tokens(texts)

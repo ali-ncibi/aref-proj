@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas import DocumentPageOut, DocumentTextOut
+from app.schemas.documents import DocumentPageOut, DocumentTextOut
 from app.services import document_preview
 
 router = APIRouter(tags=["documents"])

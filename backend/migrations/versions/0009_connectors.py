@@ -100,9 +100,7 @@ def downgrade() -> None:
     op.drop_column("document", "remote_version")
 
     op.drop_constraint("ck_connector_kind", "connector", type_="check")
-    op.create_check_constraint(
-        "ck_connector_kind", "connector", "kind in ('sharepoint', 'drive')"
-    )
+    op.create_check_constraint("ck_connector_kind", "connector", "kind in ('sharepoint', 'drive')")
     op.drop_column("connector", "refresh_token_encrypted")
     op.drop_column("connector", "account_email")
     op.drop_column("connector", "folder_id")

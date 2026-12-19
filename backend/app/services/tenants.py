@@ -16,16 +16,11 @@ from app.adapters.redis import get_redis
 from app.adapters.storage import Storage
 from app.core.errors import DomainError
 from app.core.security import encrypt_secret, hash_password
-from app.data.models import (
-    Agent,
-    Conversation,
-    Document,
-    KnowledgeBase,
-    Tenant,
-    TenantDomain,
-    User,
-)
-from app.schemas import (
+from app.data.models.agents import Agent
+from app.data.models.conversations import Conversation
+from app.data.models.identity import Tenant, TenantDomain, User
+from app.data.models.knowledge import Document, KnowledgeBase
+from app.schemas.tenants import (
     PurgeRequest,
     TenantAdminCreate,
     TenantCounts,
@@ -44,6 +39,8 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 
 class TenantAdminError(DomainError):
     """A tenant administration request cannot be completed."""
+
+    statuses = {"not_found": 404, "slug_taken": 409, "domain_taken": 409, "duplicate_email": 409}
 
 
 def _bad(code: str, message: str) -> TenantAdminError:
@@ -173,9 +170,7 @@ async def list_tenants(db: AsyncSession) -> list[TenantOut]:
     ]
 
 
-async def create_tenant(
-    db: AsyncSession, body: TenantCreate, actor_email: str
-) -> TenantOut:
+async def create_tenant(db: AsyncSession, body: TenantCreate, actor_email: str) -> TenantOut:
     slug = _clean_slug(body.slug)
     domains = _clean_domains(body.domains)
     admin_email, admin_password = _clean_admin(body.admin_email, body.admin_password)
@@ -322,9 +317,7 @@ async def update_tenant(
     await db.refresh(tenant)
     domains = sorted(
         (
-            await db.scalars(
-                select(TenantDomain.domain).where(TenantDomain.tenant_id == tenant.id)
-            )
+            await db.scalars(select(TenantDomain.domain).where(TenantDomain.tenant_id == tenant.id))
         ).all()
     )
     counts = await _counts_by_tenant(db)
@@ -342,9 +335,7 @@ async def create_tenant_admin(
     tenant = await db.get(Tenant, tenant_id)
     if tenant is None:
         raise _not_found()
-    exists = await db.scalar(
-        select(User).where(User.tenant_id == tenant_id, User.email == email)
-    )
+    exists = await db.scalar(select(User).where(User.tenant_id == tenant_id, User.email == email))
     if exists is not None:
         raise _conflict("duplicate_email", "This email is already used in this company.")
     row = User(
@@ -377,9 +368,7 @@ async def _purge_redis(patterns: list[str]) -> int:
     return removed
 
 
-async def purge_tenant_data(
-    db: AsyncSession, tenant: Tenant, actor_email: str
-) -> dict[str, int]:
+async def purge_tenant_data(db: AsyncSession, tenant: Tenant, actor_email: str) -> dict[str, int]:
     """Remove one tenant, its files and its cached counters. Not reversible."""
     tenant_id = tenant.id
     name = tenant.name

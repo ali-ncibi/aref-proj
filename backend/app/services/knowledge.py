@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import DomainError
-from app.data.models import Category, Document, KnowledgeBase
+from app.data.models.knowledge import Category, Document, KnowledgeBase
 from app.services import documents as document_service
 from app.services.ingest_progress import DocumentProgress, read_many, to_progress
 from app.services.tenant_limits import (
@@ -22,6 +22,8 @@ from app.services.tenant_limits import (
 
 class KnowledgeError(DomainError):
     """A knowledge admin request that cannot be completed."""
+
+    statuses = {"not_found": 404, "limit_reached": 403, "too_large": 413, "storage_failed": 502}
 
 
 @dataclass
@@ -57,14 +59,10 @@ async def ensure_knowledge_base(db: AsyncSession, kb_id: uuid.UUID) -> Knowledge
 
 
 async def list_knowledge_bases(db: AsyncSession) -> list[KnowledgeBase]:
-    return list(
-        (await db.scalars(select(KnowledgeBase).order_by(KnowledgeBase.name))).all()
-    )
+    return list((await db.scalars(select(KnowledgeBase).order_by(KnowledgeBase.name))).all())
 
 
-async def create_knowledge_base(
-    db: AsyncSession, *, name: str, description: str
-) -> KnowledgeBase:
+async def create_knowledge_base(db: AsyncSession, *, name: str, description: str) -> KnowledgeBase:
     try:
         await check_knowledge_base_room(db)
     except TenantLimitReached as exc:
@@ -103,17 +101,13 @@ async def list_categories(db: AsyncSession, kb_id: uuid.UUID) -> list[Category]:
     return list(
         (
             await db.scalars(
-                select(Category)
-                .where(Category.knowledge_base_id == kb_id)
-                .order_by(Category.name)
+                select(Category).where(Category.knowledge_base_id == kb_id).order_by(Category.name)
             )
         ).all()
     )
 
 
-async def create_category(
-    db: AsyncSession, kb_id: uuid.UUID, *, name: str
-) -> Category:
+async def create_category(db: AsyncSession, kb_id: uuid.UUID, *, name: str) -> Category:
     await _kb_or_error(db, kb_id)
     category = Category(knowledge_base_id=kb_id, name=name)
     db.add(category)
@@ -186,9 +180,7 @@ async def upload_document(
 async def reindex_knowledge_base(db: AsyncSession, kb_id: uuid.UUID) -> int:
     await _kb_or_error(db, kb_id)
     documents = list(
-        (
-            await db.scalars(select(Document).where(Document.knowledge_base_id == kb_id))
-        ).all()
+        (await db.scalars(select(Document).where(Document.knowledge_base_id == kb_id))).all()
     )
     return await document_service.queue_reindex(db, documents)
 

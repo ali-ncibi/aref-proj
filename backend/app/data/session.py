@@ -35,9 +35,7 @@ def _apply_scope(connection: Connection) -> None:
     values = _scope.get()
     statement = text("SELECT set_config(:name, :value, false)")
     for name, index in _SETTINGS:
-        connection.execute(
-            statement, {"name": name, "value": values[index]}
-        )
+        connection.execute(statement, {"name": name, "value": values[index]})
 
 
 _watched = False

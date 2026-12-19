@@ -5,22 +5,25 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import GroupCreate, GroupMembers, GroupOut, UserCreate, UserOut, UserUpdate
+from app.schemas.identity import (
+    GroupCreate,
+    GroupMembers,
+    GroupOut,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from app.services import identity
 
 router = APIRouter(prefix="/identity")
 
 
 @router.get("/users", response_model=list[UserOut])
-
-
 async def list_users(admin: AdminUser, db: DbSession) -> list[UserOut]:
     return [UserOut.model_validate(row) for row in await identity.list_users(db)]
 
 
 @router.post("/users", response_model=UserOut, status_code=201)
-
-
 async def create_user(body: UserCreate, admin: AdminUser, db: DbSession) -> UserOut:
     user = await identity.create_user(
         db,
@@ -33,8 +36,6 @@ async def create_user(body: UserCreate, admin: AdminUser, db: DbSession) -> User
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
-
-
 async def update_user(
     user_id: uuid.UUID, body: UserUpdate, admin: AdminUser, db: DbSession
 ) -> UserOut:
@@ -51,61 +52,41 @@ async def update_user(
 
 
 @router.delete("/users/{user_id}", status_code=204)
-
-
 async def delete_user(user_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await identity.delete_user(db, actor=admin, user_id=user_id)
 
 
 @router.get("/groups", response_model=list[GroupOut])
-
-
 async def list_groups(admin: AdminUser, db: DbSession) -> list[GroupOut]:
     return [GroupOut.model_validate(row) for row in await identity.list_groups(db)]
 
 
 @router.post("/groups", response_model=GroupOut, status_code=201)
-
-
 async def create_group(body: GroupCreate, admin: AdminUser, db: DbSession) -> GroupOut:
-    group = await identity.create_group(
-        db, name=body.name, description=body.description
-    )
+    group = await identity.create_group(db, name=body.name, description=body.description)
     return GroupOut.model_validate(group)
 
 
 @router.patch("/groups/{group_id}", response_model=GroupOut)
-
-
 async def update_group(
     group_id: uuid.UUID, body: GroupCreate, admin: AdminUser, db: DbSession
 ) -> GroupOut:
-    group = await identity.update_group(
-        db, group_id, name=body.name, description=body.description
-    )
+    group = await identity.update_group(db, group_id, name=body.name, description=body.description)
     return GroupOut.model_validate(group)
 
 
 @router.delete("/groups/{group_id}", status_code=204)
-
-
 async def delete_group(group_id: uuid.UUID, admin: AdminUser, db: DbSession) -> None:
     await identity.delete_group(db, group_id)
 
 
 @router.get("/groups/{group_id}/members", response_model=list[UserOut])
-
-
-async def group_members(
-    group_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> list[UserOut]:
+async def group_members(group_id: uuid.UUID, admin: AdminUser, db: DbSession) -> list[UserOut]:
     rows = await identity.group_members(db, group_id)
     return [UserOut.model_validate(row) for row in rows]
 
 
 @router.put("/groups/{group_id}/members", response_model=list[UserOut])
-
-
 async def set_group_members(
     group_id: uuid.UUID, body: GroupMembers, admin: AdminUser, db: DbSession
 ) -> list[UserOut]:

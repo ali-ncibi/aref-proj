@@ -28,9 +28,10 @@ from app.adapters.redis import get_redis
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.security import decrypt_secret, encrypt_secret
-from app.data.models import Connector, ConnectorApp, Document, KnowledgeBase
+from app.data.models.connectors import Connector, ConnectorApp
+from app.data.models.knowledge import Document, KnowledgeBase
 from app.data.tenant import open_row_scope, scoped_session
-from app.schemas import (
+from app.schemas.connectors import (
     ConnectorAppOut,
     ConnectorAppUpdate,
     ConnectorCreate,
@@ -74,6 +75,8 @@ __all__ = [
 
 class ConnectorError(DomainError):
     """A connector use case failed."""
+
+    statuses = {"not_found": 404, "not_connected": 409}
 
 
 async def sync_connector(connector_id: uuid.UUID, actor_email: str = "") -> None:
@@ -230,11 +233,7 @@ async def _failed_counts(db: AsyncSession, connector_ids: list[uuid.UUID]) -> di
         .where(Document.connector_id.in_(connector_ids), Document.status == "failed")
         .group_by(Document.connector_id)
     )
-    return {
-        connector_id: count
-        for connector_id, count in rows.all()
-        if connector_id is not None
-    }
+    return {connector_id: count for connector_id, count in rows.all() if connector_id is not None}
 
 
 async def get_app(db: AsyncSession, kind: str = DRIVE) -> ConnectorApp | None:
@@ -324,9 +323,7 @@ async def update_connector(
         changes.append("enabled" if body.enabled else "disabled")
         connector.enabled = body.enabled
     if changes:
-        await record(
-            db, actor_email, "connector.updated", connector.name, "; ".join(changes)
-        )
+        await record(db, actor_email, "connector.updated", connector.name, "; ".join(changes))
     await db.commit()
     await db.refresh(connector)
     return _out(connector)
@@ -355,15 +352,11 @@ async def delete_connector(
     await db.commit()
 
 
-async def reindex_connector(
-    db: AsyncSession, connector_id: uuid.UUID, actor_email: str
-) -> int:
+async def reindex_connector(db: AsyncSession, connector_id: uuid.UUID, actor_email: str) -> int:
     """Re-parse every document that this connector copied, with the current parser."""
     connector = await connector_or_404(db, connector_id)
     documents = list(
-        (
-            await db.scalars(select(Document).where(Document.connector_id == connector.id))
-        ).all()
+        (await db.scalars(select(Document).where(Document.connector_id == connector.id))).all()
     )
     await record(
         db,
@@ -375,9 +368,7 @@ async def reindex_connector(
     return await queue_reindex(db, documents)
 
 
-async def start_sync(
-    db: AsyncSession, connector_id: uuid.UUID, actor_email: str
-) -> ConnectorOut:
+async def start_sync(db: AsyncSession, connector_id: uuid.UUID, actor_email: str) -> ConnectorOut:
     connector = await connector_or_404(db, connector_id)
     if not connector.refresh_token_encrypted:
         raise ConnectorError("not_connected", "Connect the Drive account before you sync.")
@@ -406,16 +397,17 @@ async def start_drive_oauth(
     app = await get_app(db)
     path = return_path(return_to)
     target = f"{settings.public_url.rstrip('/')}{path}"
-    if app is None or not app.enabled or not app.client_id or not decrypt_secret(
-        app.client_secret_encrypted
+    if (
+        app is None
+        or not app.enabled
+        or not app.client_id
+        or not decrypt_secret(app.client_secret_encrypted)
     ):
         return f"{target}?{urlencode({'error': 'not_configured'})}"
     state = secrets.token_urlsafe(32)
     await get_redis().set(
         f"drive:oauth:{state}",
-        json.dumps(
-            {"connector_id": str(connector.id), "email": admin_email, "return_to": path}
-        ),
+        json.dumps({"connector_id": str(connector.id), "email": admin_email, "return_to": path}),
         ex=settings.connector_state_ttl,
     )
     return authorize_url(app.client_id, callback_url(app), app.scopes or DEFAULT_SCOPES, state)

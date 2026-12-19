@@ -12,7 +12,10 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import Agent, Document, KnowledgeBase, Tenant, UsageEvent, User
+from app.data.models.agents import Agent
+from app.data.models.identity import Tenant, User
+from app.data.models.knowledge import Document, KnowledgeBase
+from app.data.models.usage import UsageEvent
 from app.data.tenant import current_tenant
 
 
@@ -42,14 +45,10 @@ async def check_seats(db: AsyncSession) -> None:
     if tenant is None or tenant.limit_users is None:
         return
     active = await db.scalar(
-        select(func.count(User.id)).where(
-            User.is_active.is_(True), User.tenant_id == tenant.id
-        )
+        select(func.count(User.id)).where(User.is_active.is_(True), User.tenant_id == tenant.id)
     )
     if int(active or 0) >= tenant.limit_users:
-        raise TenantLimitReached(
-            "limit_users", "This company reached its limit of users."
-        )
+        raise TenantLimitReached("limit_users", "This company reached its limit of users.")
 
 
 async def check_storage(db: AsyncSession, extra_bytes: int) -> None:
@@ -75,14 +74,10 @@ async def check_agent_room(db: AsyncSession) -> None:
     if tenant is None or tenant.limit_agents is None:
         return
     count = await db.scalar(
-        select(func.count(Agent.id)).where(
-            Agent.tenant_id == tenant.id, Agent.status != "archived"
-        )
+        select(func.count(Agent.id)).where(Agent.tenant_id == tenant.id, Agent.status != "archived")
     )
     if int(count or 0) >= tenant.limit_agents:
-        raise TenantLimitReached(
-            "limit_agents", "This company reached its limit of agents."
-        )
+        raise TenantLimitReached("limit_agents", "This company reached its limit of agents.")
 
 
 async def check_knowledge_base_room(db: AsyncSession) -> None:

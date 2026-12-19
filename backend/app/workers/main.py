@@ -29,9 +29,7 @@ async def ingest_document(ctx: dict[str, Any], document_id: str) -> None:
     await run_ingest(uuid.UUID(document_id))
 
 
-async def sync_connector(
-    ctx: dict[str, Any], connector_id: str, actor_email: str = ""
-) -> None:
+async def sync_connector(ctx: dict[str, Any], connector_id: str, actor_email: str = "") -> None:
     await run_connector_sync(uuid.UUID(connector_id), actor_email)
 
 
@@ -78,9 +76,7 @@ async def requeue_stuck_ingests(ctx: dict[str, Any]) -> int:
         try:
             for tenant in await tenant_ids(db):
                 await set_tenant(db, tenant)
-                queued += await requeue_pending(
-                    db, cutoff=cutoff, limit=settings.requeue_batch
-                )
+                queued += await requeue_pending(db, cutoff=cutoff, limit=settings.requeue_batch)
         finally:
             await reset_scope(db)
     if queued:

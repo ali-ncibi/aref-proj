@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import OrganizationOut, OrganizationUpdate
+from app.schemas.identity import OrganizationOut, OrganizationUpdate
 from app.services import organization as organization_service
 
 router = APIRouter(prefix="/organization")

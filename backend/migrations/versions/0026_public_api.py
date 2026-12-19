@@ -38,7 +38,9 @@ def upgrade() -> None:
         sa.Column("name", sa.String(length=200), nullable=False, server_default=""),
         sa.Column("key_prefix", sa.String(length=32), nullable=False),
         sa.Column("key_hash", sa.String(length=64), nullable=False),
-        sa.Column("allowed_origins", JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column(
+            "allowed_origins", JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")
+        ),
         sa.Column("rate_limit_per_minute", sa.Integer(), nullable=False, server_default="30"),
         sa.Column("daily_message_limit", sa.Integer(), nullable=True),
         sa.Column("monthly_token_limit", sa.Integer(), nullable=True),

@@ -31,9 +31,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.ForeignKeyConstraint(["admin_id"], ["user.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(
-            ["conversation_id"], ["conversation.id"], ondelete="SET NULL"
-        ),
+        sa.ForeignKeyConstraint(["conversation_id"], ["conversation.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.main import app
+from app.main import app  # noqa: E402  (sys.path is set above on purpose)
 
 output = ROOT / "openapi.json"
 output.write_text(json.dumps(app.openapi(), indent=2) + "\n", encoding="utf-8")

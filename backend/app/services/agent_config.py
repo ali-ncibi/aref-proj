@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.models import AgentKnowledgeBase
+from app.data.models.agents import AgentKnowledgeBase
 
 
 async def scopes_for(

@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
 from app.data.grants import EffectiveGrant, resolve_grant
-from app.data.models import Agent, AgentVersion, ApiKey, Conversation, Message, User
+from app.data.models.agents import Agent, AgentVersion
+from app.data.models.conversations import Conversation, Message
+from app.data.models.identity import ApiKey, User
 from app.services import quota
 from app.services.threads import clear_thread
 
@@ -19,9 +21,19 @@ from app.services.threads import clear_thread
 class ConversationError(DomainError):
     """A conversation use case failed."""
 
+    statuses = {
+        "no_grant": 403,
+        "access_revoked": 403,
+        "stale_conversation": 409,
+        "agent_archived": 409,
+    }
+    default_status = 404
+
 
 class MessageNotFoundError(DomainError):
     """The message does not belong to the conversation."""
+
+    default_status = 404
 
     def __init__(self) -> None:
         super().__init__("not_found", "Message not found.")
@@ -98,9 +110,7 @@ async def create_user_conversation(
     return conversation
 
 
-async def list_user_conversations(
-    db: AsyncSession, user_id: uuid.UUID
-) -> list[Conversation]:
+async def list_user_conversations(db: AsyncSession, user_id: uuid.UUID) -> list[Conversation]:
     rows = await db.scalars(
         select(Conversation)
         .where(Conversation.user_id == user_id)
@@ -154,9 +164,7 @@ async def prepare_user_message(
     agent = await db.get(Agent, conversation.agent_id)
     version = await db.get(AgentVersion, conversation.agent_version_id)
     if agent is None or version is None:
-        raise ConversationError(
-            "stale_conversation", "This agent version no longer exists."
-        )
+        raise ConversationError("stale_conversation", "This agent version no longer exists.")
     if agent.status != "published":
         raise ConversationError("agent_archived", "This agent is archived.")
     grant = await resolve_grant(db, user_id, agent.id)

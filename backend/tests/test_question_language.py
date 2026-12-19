@@ -7,8 +7,7 @@ from app.agents.language import detect_language, language_rule
 from app.agents.prompt import organization_block, prompt_for
 
 BASE = (
-    "You are the Northwind Coffee Roasters support assistant. "
-    "Answer only from the knowledge base."
+    "You are the Northwind Coffee Roasters support assistant. Answer only from the knowledge base."
 )
 
 

@@ -163,15 +163,11 @@ def upgrade() -> None:
         CREATE INDEX ix_user_tenant_id ON "user" (tenant_id)
         """
     )
-    op.execute(
-        'ALTER TABLE "user" ADD COLUMN is_platform_admin boolean NOT NULL DEFAULT false'
-    )
+    op.execute('ALTER TABLE "user" ADD COLUMN is_platform_admin boolean NOT NULL DEFAULT false')
     op.execute('ALTER TABLE "user" DROP CONSTRAINT user_email_key')
     op.execute('ALTER TABLE "user" DROP CONSTRAINT user_external_id_key')
     op.execute('CREATE UNIQUE INDEX uq_user_email_tenant ON "user" (tenant_id, email)')
-    op.execute(
-        'CREATE UNIQUE INDEX uq_user_external_tenant ON "user" (tenant_id, external_id)'
-    )
+    op.execute('CREATE UNIQUE INDEX uq_user_external_tenant ON "user" (tenant_id, external_id)')
     op.execute('ALTER TABLE "user" ENABLE ROW LEVEL SECURITY')
     op.execute(
         f"""
@@ -280,16 +276,16 @@ def downgrade() -> None:
     )
 
     for table, old, new, column in RENAMED_UNIQUES:
-        op.execute(f'DROP INDEX IF EXISTS {new}')
+        op.execute(f"DROP INDEX IF EXISTS {new}")
         op.execute(f'ALTER TABLE "{table}" ADD CONSTRAINT {old} UNIQUE ({column})')
 
-    op.execute('DROP INDEX IF EXISTS uq_user_external_tenant')
-    op.execute('DROP INDEX IF EXISTS uq_user_email_tenant')
+    op.execute("DROP INDEX IF EXISTS uq_user_external_tenant")
+    op.execute("DROP INDEX IF EXISTS uq_user_email_tenant")
     op.execute('ALTER TABLE "user" ADD CONSTRAINT user_email_key UNIQUE (email)')
     op.execute('ALTER TABLE "user" ADD CONSTRAINT user_external_id_key UNIQUE (external_id)')
     op.execute('ALTER TABLE "user" DROP COLUMN is_platform_admin')
     op.execute('ALTER TABLE "user" DROP CONSTRAINT fk_user_tenant')
-    op.execute('DROP INDEX IF EXISTS ix_user_tenant_id')
+    op.execute("DROP INDEX IF EXISTS ix_user_tenant_id")
     op.execute('ALTER TABLE "user" DROP COLUMN tenant_id')
 
     op.execute("ALTER TABLE audit_event DROP CONSTRAINT fk_audit_event_tenant")

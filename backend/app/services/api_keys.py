@@ -12,14 +12,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.public_access import clean_origins
 from app.core.errors import DomainError
 from app.core.security import generate_api_key
-from app.data.models import Agent, ApiKey, UsageEvent
-from app.schemas import ApiKeyCreated, ApiKeyOut
+from app.data.models.agents import Agent
+from app.data.models.identity import ApiKey
+from app.data.models.usage import UsageEvent
+from app.schemas.api_keys import ApiKeyCreated, ApiKeyOut
 from app.services.audit import record
 from app.services.quota import month_start
 
 
 class ApiKeyError(DomainError):
     """An API key administration request cannot be completed."""
+
+    statuses = {"not_found": 404}
 
 
 @dataclass
@@ -124,15 +128,11 @@ async def list_api_keys(db: AsyncSession, agent_id: uuid.UUID) -> list[ApiKeyOut
     await _agent_or_404(db, agent_id)
     rows = (
         await db.scalars(
-            select(ApiKey)
-            .where(ApiKey.agent_id == agent_id)
-            .order_by(ApiKey.created_at.desc())
+            select(ApiKey).where(ApiKey.agent_id == agent_id).order_by(ApiKey.created_at.desc())
         )
     ).all()
     messages, tokens = await _usage(db, [row.id for row in rows])
-    return [
-        _out(row, messages.get(row.id, 0), tokens.get(row.id, 0)) for row in rows
-    ]
+    return [_out(row, messages.get(row.id, 0), tokens.get(row.id, 0)) for row in rows]
 
 
 async def create_api_key(
@@ -252,9 +252,7 @@ async def update_api_key(
         changed.append("allowed origins")
     if "rate_limit_per_minute" in fields:
         if rate_limit_per_minute is None:
-            raise ApiKeyError(
-                "bad_rate_limit", "Set a requests-per-minute limit of 1 or more."
-            )
+            raise ApiKeyError("bad_rate_limit", "Set a requests-per-minute limit of 1 or more.")
         row.rate_limit_per_minute = rate_limit_per_minute
         changed.append("rate limit")
     if "daily_message_limit" in fields:

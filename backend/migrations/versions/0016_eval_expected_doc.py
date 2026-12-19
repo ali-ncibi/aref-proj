@@ -30,7 +30,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "fk_eval_question_expected_document", "eval_question", type_="foreignkey"
-    )
+    op.drop_constraint("fk_eval_question_expected_document", "eval_question", type_="foreignkey")
     op.drop_column("eval_question", "expected_document_id")

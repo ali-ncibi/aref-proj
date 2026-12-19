@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import (
+from app.schemas.tools import (
     BuiltinToolOut,
     McpRefreshOut,
     McpServerCreate,
@@ -61,9 +61,7 @@ async def tool_catalog(admin: AdminUser, db: DbSession) -> ToolCatalog:
     servers = await service.list_servers(db)
     return ToolCatalog(
         builtin=[
-            BuiltinToolOut(
-                name=item.name, label=item.label, description=item.description
-            )
+            BuiltinToolOut(name=item.name, label=item.label, description=item.description)
             for item in service.builtin_tools()
         ],
         servers=[_out(server) for server in servers],
@@ -71,9 +69,7 @@ async def tool_catalog(admin: AdminUser, db: DbSession) -> ToolCatalog:
 
 
 @router.post("/servers", response_model=McpServerOut, status_code=201)
-async def create_mcp_server(
-    body: McpServerCreate, admin: AdminUser, db: DbSession
-) -> McpServerOut:
+async def create_mcp_server(body: McpServerCreate, admin: AdminUser, db: DbSession) -> McpServerOut:
     server = await service.create_server(
         db,
         name=body.name,
@@ -88,9 +84,7 @@ async def create_mcp_server(
 async def update_mcp_server(
     server_id: uuid.UUID, body: McpServerUpdate, admin: AdminUser, db: DbSession
 ) -> McpServerOut:
-    server = await service.update_server(
-        db, server_id, body.model_dump(exclude_unset=True)
-    )
+    server = await service.update_server(db, server_id, body.model_dump(exclude_unset=True))
     return _out(server)
 
 
@@ -117,7 +111,5 @@ async def select_mcp_tools(
     db: DbSession,
     force: bool = False,
 ) -> McpServerOut:
-    server = await service.select_tools(
-        db, server_id, set(body.names), force=force
-    )
+    server = await service.select_tools(db, server_id, set(body.names), force=force)
     return _out(server)

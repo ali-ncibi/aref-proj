@@ -9,11 +9,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
-from app.data.models import Agent, Grant, Group, User
+from app.data.models.agents import Agent
+from app.data.models.grants import Grant
+from app.data.models.identity import Group, User
 
 
 class GrantAdminError(DomainError):
     """A grant request cannot be completed."""
+
+    statuses = {"not_found": 404, "grant_exists": 409}
 
 
 async def _grant_or_404(db: AsyncSession, grant_id: uuid.UUID) -> Grant:
@@ -23,9 +27,7 @@ async def _grant_or_404(db: AsyncSession, grant_id: uuid.UUID) -> Grant:
     return grant
 
 
-async def list_grants(
-    db: AsyncSession, agent_id: uuid.UUID | None = None
-) -> list[Grant]:
+async def list_grants(db: AsyncSession, agent_id: uuid.UUID | None = None) -> list[Grant]:
     stmt = select(Grant).order_by(Grant.created_at.desc())
     if agent_id is not None:
         stmt = stmt.where(Grant.agent_id == agent_id)

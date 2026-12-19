@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
 from app.core.security import hash_password
-from app.data.models import Conversation, Group, GroupMember, User
+from app.data.models.conversations import Conversation
+from app.data.models.identity import Group, GroupMember, User
 from app.data.tenant import current_tenant
 from app.services.tenant_limits import TenantLimitReached, check_seats
 from app.services.threads import clear_threads
@@ -17,6 +18,8 @@ from app.services.threads import clear_threads
 
 class IdentityError(DomainError):
     """A user or group request cannot be completed."""
+
+    statuses = {"not_found": 404, "limit_reached": 403, "duplicate_email": 409}
 
 
 async def _user_or_404(db: AsyncSession, user_id: uuid.UUID) -> User:
@@ -45,9 +48,7 @@ async def create_user(
     except TenantLimitReached as exc:
         raise IdentityError("limit_reached", exc.message) from exc
     clean_email = email.lower()
-    existing = await db.scalar(
-        select(User).where(func.lower(User.email) == clean_email)
-    )
+    existing = await db.scalar(select(User).where(func.lower(User.email) == clean_email))
     if existing is not None:
         raise IdentityError("duplicate_email", "This email is already in use.")
     user = User(
@@ -144,9 +145,7 @@ async def set_group_members(
     db: AsyncSession, group_id: uuid.UUID, user_ids: list[uuid.UUID]
 ) -> list[User]:
     await _group_or_404(db, group_id)
-    existing = (
-        await db.scalars(select(GroupMember).where(GroupMember.group_id == group_id))
-    ).all()
+    existing = (await db.scalars(select(GroupMember).where(GroupMember.group_id == group_id))).all()
     for row in existing:
         await db.delete(row)
     for user_id in set(user_ids):

@@ -15,12 +15,14 @@ from app.adapters.http import httpx_client
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.security import create_state_token, decrypt_secret, read_state_token
-from app.data.models import Tenant, User
+from app.data.models.identity import Tenant, User
 from app.data.tenant import reset_scope, set_auth_scope, set_tenant
 
 
 class OidcError(DomainError):
     """A single sign-on request cannot be completed."""
+
+    statuses = {"tenant_disabled": 403, "oidc_unreachable": 502, "oidc_token": 502}
 
 
 async def _discovery(issuer: str) -> dict:
@@ -33,24 +35,18 @@ async def _discovery(issuer: str) -> dict:
             response.raise_for_status()
             return response.json()
     except Exception as exc:
-        raise OidcError(
-            "oidc_unreachable", f"Identity provider error: {exc}"
-        ) from exc
+        raise OidcError("oidc_unreachable", f"Identity provider error: {exc}") from exc
 
 
 def callback_url(tenant: Tenant) -> str:
-    return tenant.oidc_redirect_url or (
-        settings.public_url.rstrip("/") + "/api/auth/oidc/callback"
-    )
+    return tenant.oidc_redirect_url or (settings.public_url.rstrip("/") + "/api/auth/oidc/callback")
 
 
 async def start_login(db: AsyncSession, tenant_slug: str) -> tuple[str, str]:
     """Return the identity provider URL and the state token for one tenant."""
     try:
         await set_auth_scope(db)
-        row = await db.scalar(
-            select(Tenant).where(Tenant.slug == tenant_slug.strip().lower())
-        )
+        row = await db.scalar(select(Tenant).where(Tenant.slug == tenant_slug.strip().lower()))
         if row is None or row.status != "active" or not row.oidc_issuer:
             raise OidcError("oidc_disabled", "Single sign-on is not set up.")
         doc = await _discovery(row.oidc_issuer)
@@ -126,15 +122,11 @@ async def finish_login(
     is_admin = bool(row.oidc_admin_group) and row.oidc_admin_group in groups
 
     user = await db.scalar(
-        select(User).where(
-            User.tenant_id == row.id, User.external_id == info["sub"]
-        )
+        select(User).where(User.tenant_id == row.id, User.external_id == info["sub"])
     )
     if user is None:
         user = await db.scalar(
-            select(User).where(
-                User.tenant_id == row.id, func.lower(User.email) == email
-            )
+            select(User).where(User.tenant_id == row.id, func.lower(User.email) == email)
         )
     if user is None:
         user = User(

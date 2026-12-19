@@ -34,9 +34,7 @@ def make_ctx() -> ToolContext:
 async def test_web_search_has_a_per_run_limit(monkeypatch: Any) -> None:
     calls: list[str] = []
 
-    async def fake_search(
-        provider: Any, query: str, max_results: int = 5
-    ) -> list[dict[str, str]]:
+    async def fake_search(provider: Any, query: str, max_results: int = 5) -> list[dict[str, str]]:
         calls.append(query)
         return [{"title": "T", "url": "https://example.com", "content": "C"}]
 
@@ -56,9 +54,7 @@ async def test_web_search_returns_the_saved_answer_for_the_same_call(
 ) -> None:
     calls: list[str] = []
 
-    async def fake_search(
-        provider: Any, query: str, max_results: int = 5
-    ) -> list[dict[str, str]]:
+    async def fake_search(provider: Any, query: str, max_results: int = 5) -> list[dict[str, str]]:
         calls.append(query)
         return [{"title": "T", "url": "https://example.com", "content": "C"}]
 

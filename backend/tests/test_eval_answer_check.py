@@ -59,8 +59,6 @@ def test_truncated_answer_is_flagged() -> None:
     assert truncation_error(False) is None
     assert truncation_error(True) == "The answer reached the token limit and was cut off."
     assert was_truncated(SimpleNamespace(response_metadata={"finish_reason": "length"}))
-    assert was_truncated(
-        SimpleNamespace(response_metadata={"finish_reason": "max_tokens"})
-    )
+    assert was_truncated(SimpleNamespace(response_metadata={"finish_reason": "max_tokens"}))
     assert not was_truncated(SimpleNamespace(response_metadata={"finish_reason": "stop"}))
     assert not was_truncated(SimpleNamespace(response_metadata=None))

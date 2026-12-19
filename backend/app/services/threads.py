@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 
-from app.runtime import (
+from app.agents import (
     close_checkpointer,
     delete_thread,
     delete_threads,

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.agents.prompt import prompt_for
-from app.data.models import Tenant
-from app.schemas import OrganizationUpdate
+from app.data.models.identity import Tenant
+from app.schemas.identity import OrganizationUpdate
 from app.services import audit as audit_module
 from app.services import organization as organization_module
 from app.services.organization import OrganizationError, organization_for
@@ -69,8 +69,10 @@ async def test_agent_context_is_the_exact_text_agents_receive(monkeypatch) -> No
     _tenant, db, admin = _env(monkeypatch)
     preview = await organization_module.get_organization(db)
     organization = await organization_for(db)
-    assert preview.agent_context == organization == (
-        "Organization: Acme\nOrganization description: Old text"
+    assert (
+        preview.agent_context
+        == organization
+        == ("Organization: Acme\nOrganization description: Old text")
     )
     prompt = prompt_for("Base prompt", "What does Acme do?", organization)
     assert organization in prompt

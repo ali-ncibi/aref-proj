@@ -16,7 +16,7 @@ from app.adapters.llm.vendors import (
 )
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 
 @dataclass(frozen=True)
@@ -102,9 +102,7 @@ def _jev_request(
         "questions": {
             f"doc_{index}": {
                 "type": "noul",
-                "instructions": _JEV_INSTRUCTIONS.format(
-                    document=f"`documents.doc_{index}`"
-                ),
+                "instructions": _JEV_INSTRUCTIONS.format(document=f"`documents.doc_{index}`"),
                 "criteria": _JEV_CRITERIA,
             }
             for index in indices
@@ -140,11 +138,7 @@ def _jev_parse(data: dict[str, Any], indices: tuple[int, ...]) -> list[tuple[int
         if not isinstance(answer, dict) or answer.get("type") != "noul":
             raise RerankError("Jev rerank returned an invalid answer.")
         score = answer.get("noul")
-        if (
-            not isinstance(score, (int, float))
-            or isinstance(score, bool)
-            or not 0 <= score <= 1
-        ):
+        if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 1:
             raise RerankError("Jev rerank returned an invalid answer.")
         ranked.append((index, float(score)))
     return ranked
@@ -183,8 +177,7 @@ def _pacer_key(provider: Any) -> str:
     if ident:
         return ident
     return "|".join(
-        str(getattr(provider, name, "") or "")
-        for name in ("kind", "vendor", "base_url", "model")
+        str(getattr(provider, name, "") or "") for name in ("kind", "vendor", "base_url", "model")
     )
 
 
@@ -228,12 +221,9 @@ async def rerank(
                             f"The reranker provider could not be reached: {exc}"
                         ) from exc
                     if exc.kind == "json":
-                        raise RerankError(
-                            "The reranker provider returned invalid JSON."
-                        ) from exc
+                        raise RerankError("The reranker provider returned invalid JSON.") from exc
                     raise RerankError(
-                        f"The reranker provider returned {exc.status_code}: "
-                        f"{exc.text[:200]}"
+                        f"The reranker provider returned {exc.status_code}: {exc.text[:200]}"
                     ) from exc
                 ranked.extend(adapter.parse(data, request.indices))
     return ranked

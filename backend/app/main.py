@@ -8,16 +8,13 @@ from fastapi import FastAPI
 from app.adapters import redis as redis_client
 from app.adapters.queue import close_pool
 from app.adapters.storage import Storage
-
-from app.errors import DomainError, domain_error_handler
-from app.middlewares import PublicCorsMiddleware
 from app.api import router
-
+from app.api.error_handlers import domain_error_handler
+from app.api.middlewares import PublicCorsMiddleware
 from app.core.config import settings
+from app.core.errors import DomainError
 from app.data.session import dispose_engine
-
-from app.services.bootstrap import bootstrap_admin, bootstrap_default_admin
-from app.services.demo_seed import seed_demo_default
+from app.services.bootstrap import bootstrap_admin
 from app.services.threads import start_checkpoints, stop_checkpoints
 
 logging.basicConfig(
@@ -35,8 +32,6 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         log.warning("could not prepare the S3 bucket: %s", exc)
     await bootstrap_admin()
-    await bootstrap_default_admin()
-    await seed_demo_default()
     yield
     await close_pool()
     await stop_checkpoints()

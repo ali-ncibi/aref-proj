@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import GrantCreate, GrantOut, GrantUpdate
+from app.schemas.identity import GrantCreate, GrantOut, GrantUpdate
 from app.services import grants_admin
 
 router = APIRouter(prefix="/grants")

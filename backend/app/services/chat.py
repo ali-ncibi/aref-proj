@@ -11,14 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.grants import EffectiveGrant
-from app.data.models import (
-    Agent,
-    AgentVersion,
-    ApiKey,
-    Conversation,
-    Message,
-    User,
-)
+from app.data.models.agents import Agent, AgentVersion
+from app.data.models.conversations import Conversation, Message
+from app.data.models.identity import ApiKey, User
 from app.services import quota
 from app.services.agent_config import scopes_for
 from app.services.agent_run import (

@@ -9,9 +9,7 @@ from app.adapters.llm.web_search import (
 
 
 def test_tavily_shape() -> None:
-    hits = _parse_tavily(
-        {"results": [{"title": "T", "url": "https://a", "content": "C"}]}
-    )
+    hits = _parse_tavily({"results": [{"title": "T", "url": "https://a", "content": "C"}]})
     assert [(h["title"], h["url"], h["content"]) for h in hits] == [("T", "https://a", "C")]
 
 
@@ -23,9 +21,7 @@ def test_brave_shape() -> None:
 
 
 def test_searxng_shape() -> None:
-    hits = _parse_searxng(
-        {"results": [{"title": "S", "url": "https://s", "content": "X"}]}
-    )
+    hits = _parse_searxng({"results": [{"title": "S", "url": "https://s", "content": "X"}]})
     assert [(h["title"], h["url"], h["content"]) for h in hits] == [("S", "https://s", "X")]
 
 
@@ -38,15 +34,11 @@ def test_searxng_drops_links_without_a_host() -> None:
             ]
         }
     )
-    assert [(h["title"], h["url"]) for h in hits] == [
-        ("Good", "https://en.wikipedia.org/wiki/X")
-    ]
+    assert [(h["title"], h["url"]) for h in hits] == [("Good", "https://en.wikipedia.org/wiki/X")]
 
 
 def test_serper_shape() -> None:
-    hits = _parse_serper(
-        {"organic": [{"title": "G", "link": "https://g", "snippet": "N"}]}
-    )
+    hits = _parse_serper({"organic": [{"title": "G", "link": "https://g", "snippet": "N"}]})
     assert [(h["title"], h["url"], h["content"]) for h in hits] == [("G", "https://g", "N")]
 
 

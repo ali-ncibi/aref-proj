@@ -6,13 +6,8 @@ from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
 from app.core.config import settings
-from app.schemas import (
-    AuditEventOut,
-    AuditEventPage,
-    ConversationViewFilters,
-    ConversationViewOut,
-    ConversationViewPage,
-)
+from app.schemas.audit import AuditEventOut, AuditEventPage
+from app.schemas.chat import ConversationViewFilters, ConversationViewOut, ConversationViewPage
 from app.services import audit as audit_service
 
 router = APIRouter(prefix="/audit")

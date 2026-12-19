@@ -11,12 +11,12 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.llm.gateway import LLMGateway
+from app.agents import AgentRunner
 from app.core.run_config import base_config
 from app.core.run_types import RunOutcome
-from app.data.models import Run
+from app.data.models.runs import Run
 from app.data.session import get_sessionmaker
 from app.data.tenant import SessionFactory, scoped_session_factory
-from app.runtime import AgentRunner
 from app.services import usage
 from app.services.organization import organization_for
 from app.services.runs import step_recorder
@@ -30,13 +30,9 @@ class RunSetup:
     organization: str
 
 
-async def prepare_run(
-    db: AsyncSession, tenant_id: uuid.UUID | None = None
-) -> RunSetup:
+async def prepare_run(db: AsyncSession, tenant_id: uuid.UUID | None = None) -> RunSetup:
     """Build the session factory and organization text for one run."""
-    session_factory = (
-        scoped_session_factory(tenant_id) if tenant_id else get_sessionmaker()
-    )
+    session_factory = scoped_session_factory(tenant_id) if tenant_id else get_sessionmaker()
     return RunSetup(
         session_factory=session_factory,
         organization=await organization_for(db),
@@ -55,11 +51,7 @@ async def start_run(
     extra: dict[str, Any] | None = None,
 ) -> uuid.UUID:
     """Create and commit a running row, returning its id."""
-    config = (
-        snapshot
-        if snapshot is not None
-        else {**base_config(version), **(extra or {})}
-    )
+    config = snapshot if snapshot is not None else {**base_config(version), **(extra or {})}
     run = Run(
         conversation_id=conversation_id,
         user_id=user_id,

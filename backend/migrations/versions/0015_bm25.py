@@ -20,9 +20,11 @@ depends_on = None
 def upgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_chunk_tsv_gin")
     op.execute("ALTER TABLE chunk DROP COLUMN IF EXISTS tsv")
-    available = op.get_bind().execute(
-        sa.text("select 1 from pg_available_extensions where name = 'pg_search'")
-    ).first()
+    available = (
+        op.get_bind()
+        .execute(sa.text("select 1 from pg_available_extensions where name = 'pg_search'"))
+        .first()
+    )
     if available is None:
         return
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_search CASCADE")

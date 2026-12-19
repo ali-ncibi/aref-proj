@@ -13,11 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.mcp_client import load_tools
 from app.core.errors import DomainError
-from app.data.models import Agent, AgentTool, AgentVersion, McpServer, McpTool
+from app.data.models.agents import Agent, AgentTool, AgentVersion
+from app.data.models.tools import McpServer, McpTool
 
 
 class McpToolError(DomainError):
     """An MCP admin use case failed."""
+
+    statuses = {"not_found": 404, "name_exists": 409, "in_use": 409}
 
     def __init__(
         self,
@@ -30,6 +33,14 @@ class McpToolError(DomainError):
         super().__init__(code, message)
         self.agents = agents
         self.tools = tools
+
+    def detail_extra(self) -> dict[str, object]:
+        extra: dict[str, object] = {}
+        if self.agents is not None:
+            extra["agents"] = self.agents
+        if self.tools is not None:
+            extra["tools"] = [{"name": item.name, "agents": item.agents} for item in self.tools]
+        return extra
 
 
 @dataclass
@@ -173,9 +184,7 @@ def _server_agents(usage: Usage, server_id: uuid.UUID) -> list[str]:
     return sorted(agents)
 
 
-def _impact(
-    usage: Usage, server_id: uuid.UUID, tools: list[McpTool]
-) -> list[McpToolImpact]:
+def _impact(usage: Usage, server_id: uuid.UUID, tools: list[McpTool]) -> list[McpToolImpact]:
     return [
         McpToolImpact(name=tool.name, agents=sorted(usage[(server_id, tool.name)]))
         for tool in tools
@@ -183,9 +192,7 @@ def _impact(
     ]
 
 
-def _out(
-    server: McpServer, tools: list[McpTool], usage: Usage | None = None
-) -> McpServerView:
+def _out(server: McpServer, tools: list[McpTool], usage: Usage | None = None) -> McpServerView:
     usage = usage or {}
     return McpServerView(
         id=server.id,
@@ -239,9 +246,7 @@ async def list_servers(db: AsyncSession) -> list[McpServerView]:
     for tool in tools:
         grouped.setdefault(tool.server_id, []).append(tool)
     usage = await _usage(db)
-    return [
-        _out(server, grouped.get(server.id, []), usage) for server in servers
-    ]
+    return [_out(server, grouped.get(server.id, []), usage) for server in servers]
 
 
 async def create_server(
@@ -263,9 +268,7 @@ async def create_server(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        raise McpToolError(
-            "name_exists", "An MCP server with this name exists."
-        ) from exc
+        raise McpToolError("name_exists", "An MCP server with this name exists.") from exc
     await db.refresh(server)
     return _out(server, [])
 
@@ -286,21 +289,13 @@ async def update_server(
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
-        raise McpToolError(
-            "name_exists", "An MCP server with this name exists."
-        ) from exc
+        raise McpToolError("name_exists", "An MCP server with this name exists.") from exc
     await db.refresh(server)
-    tools = list(
-        (
-            await db.scalars(select(McpTool).where(McpTool.server_id == server.id))
-        ).all()
-    )
+    tools = list((await db.scalars(select(McpTool).where(McpTool.server_id == server.id))).all())
     return _out(server, tools, await _usage(db))
 
 
-async def delete_server(
-    db: AsyncSession, server_id: uuid.UUID, *, force: bool = False
-) -> None:
+async def delete_server(db: AsyncSession, server_id: uuid.UUID, *, force: bool = False) -> None:
     server = await _server_or_raise(db, server_id)
     agents = _server_agents(await _usage(db), server.id)
     if agents and not force:
@@ -334,9 +329,7 @@ async def refresh_server(
 
     existing = {
         tool.name: tool
-        for tool in (
-            await db.scalars(select(McpTool).where(McpTool.server_id == server.id))
-        ).all()
+        for tool in (await db.scalars(select(McpTool).where(McpTool.server_id == server.id))).all()
     }
     fetched_names = {item.name for item in fetched}
     removed = [tool for name, tool in existing.items() if name not in fetched_names]
@@ -373,15 +366,9 @@ async def select_tools(
     force: bool = False,
 ) -> McpServerView:
     server = await _server_or_raise(db, server_id)
-    tools = list(
-        (
-            await db.scalars(select(McpTool).where(McpTool.server_id == server.id))
-        ).all()
-    )
+    tools = list((await db.scalars(select(McpTool).where(McpTool.server_id == server.id))).all())
     usage = await _usage(db)
-    impact = _impact(
-        usage, server.id, [t for t in tools if t.enabled and t.name not in names]
-    )
+    impact = _impact(usage, server.id, [t for t in tools if t.enabled and t.name not in names])
     if impact and not force:
         names_text = ", ".join(item.name for item in impact)
         raise McpToolError(

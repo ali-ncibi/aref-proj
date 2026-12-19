@@ -5,22 +5,14 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import AdminUser, DbSession
-from app.schemas import (
-    ApiKeyCreate,
-    ApiKeyCreated,
-    ApiKeyOut,
-    ApiKeyRotate,
-    ApiKeyUpdate,
-)
+from app.schemas.api_keys import ApiKeyCreate, ApiKeyCreated, ApiKeyOut, ApiKeyRotate, ApiKeyUpdate
 from app.services import api_keys as key_service
 
 router = APIRouter(prefix="/agents/{agent_id}/api-keys", tags=["admin"])
 
 
 @router.get("", response_model=list[ApiKeyOut])
-async def list_api_keys(
-    agent_id: uuid.UUID, admin: AdminUser, db: DbSession
-) -> list[ApiKeyOut]:
+async def list_api_keys(agent_id: uuid.UUID, admin: AdminUser, db: DbSession) -> list[ApiKeyOut]:
     return await key_service.list_api_keys(db, agent_id)
 
 

@@ -78,8 +78,7 @@ def windows_for(total: int) -> list[tuple[int, int] | None]:
     if total <= WINDOW_PAGES:
         return [None]
     return [
-        (start, min(start + WINDOW_PAGES - 1, total))
-        for start in range(1, total + 1, WINDOW_PAGES)
+        (start, min(start + WINDOW_PAGES - 1, total)) for start in range(1, total + 1, WINDOW_PAGES)
     ]
 
 
@@ -107,8 +106,10 @@ def parse_pdf(
             if window is not None and on_window is not None:
                 on_window(window[0], window[1], total)
             stream = DocumentStream(name="document.pdf", stream=io.BytesIO(data))
-            result = _converter.convert(stream, page_range=window) if window else (
-                _converter.convert(stream)
+            result = (
+                _converter.convert(stream, page_range=window)
+                if window
+                else (_converter.convert(stream))
             )
             if result.status == ConversionStatus.PARTIAL_SUCCESS:
                 log.warning("Docling read part of pages %s only", window)

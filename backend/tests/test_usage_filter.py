@@ -11,7 +11,9 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.data.models import Agent, UsageEvent, User
+from app.data.models.agents import Agent
+from app.data.models.identity import User
+from app.data.models.usage import UsageEvent
 from app.services import usage as usage_service
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
@@ -75,9 +77,7 @@ async def test_summary_keeps_only_the_current_user() -> None:
         assert data["total_tokens"] == 150
     finally:
         async with factory() as db:
-            await db.execute(
-                delete(UsageEvent).where(UsageEvent.user_id.in_([me_id, other_id]))
-            )
+            await db.execute(delete(UsageEvent).where(UsageEvent.user_id.in_([me_id, other_id])))
             await db.execute(delete(Agent).where(Agent.id.in_([my_agent, other_agent])))
             await db.execute(delete(User).where(User.id.in_([me_id, other_id])))
             await db.commit()

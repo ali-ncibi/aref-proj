@@ -12,14 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.llm.vendors import ProviderNotConfigured
 from app.core.errors import DomainError
 from app.data.grants import resolve_grant
-from app.data.models import Agent, AgentVersion, Run, RunStep, User
-from app.schemas import (
-    CitationOut,
-    PlaygroundResult,
-    QuotaOut,
-    RunOut,
-    RunStepOut,
-)
+from app.data.models.agents import Agent, AgentVersion
+from app.data.models.identity import User
+from app.data.models.runs import Run, RunStep
+from app.schemas.playground import CitationOut, PlaygroundResult, QuotaOut, RunOut, RunStepOut
 from app.services import quota
 from app.services.agent_config import scopes_for
 from app.services.agent_run import collect_run, finish_run, prepare_run, start_run
@@ -28,6 +24,10 @@ from app.services.quota import QuotaError
 
 class PlaygroundError(DomainError):
     """A playground request cannot run."""
+
+    def http_status(self) -> int:
+        return 403 if self.code.startswith(("quota_", "limit_")) else 400
+
 
 async def run_playground(
     db: AsyncSession,
@@ -128,9 +128,7 @@ async def run_playground(
     )
 
 
-async def agent_quota(
-    db: AsyncSession, user_id: uuid.UUID, agent_id: uuid.UUID
-) -> QuotaOut:
+async def agent_quota(db: AsyncSession, user_id: uuid.UUID, agent_id: uuid.UUID) -> QuotaOut:
     """The admin's own usage for this agent, shown in the playground."""
     grant = await resolve_grant(db, user_id, agent_id)
     if grant is None:

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from langchain_core.tools import BaseTool
 
-from app.data.models import McpServer
+from app.data.models.tools import McpServer
 
 if TYPE_CHECKING:
     from langchain_mcp_adapters.sessions import (

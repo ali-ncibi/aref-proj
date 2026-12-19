@@ -11,7 +11,7 @@ import uuid
 from fastapi import APIRouter
 
 from app.api.deps import DbSession, PlatformUser
-from app.schemas import (
+from app.schemas.tenants import (
     PurgeRequest,
     TenantAdminCreate,
     TenantCreate,
@@ -21,6 +21,7 @@ from app.schemas import (
 from app.services import tenants as tenant_service
 
 router = APIRouter(prefix="/tenants")
+
 
 @router.get("", response_model=list[TenantOut])
 async def list_tenants(user: PlatformUser, db: DbSession) -> list[TenantOut]:

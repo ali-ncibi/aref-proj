@@ -10,7 +10,7 @@ from app.adapters.llm.http import ProviderHttpError, provider_client, request_js
 from app.adapters.llm.vendors import ProviderSnapshot, require_provider_configured
 from app.core.config import settings
 from app.core.security import decrypt_secret
-from app.data.models import ProviderConfig
+from app.data.models.providers import ProviderConfig
 
 Result = dict[str, str]
 
@@ -43,8 +43,7 @@ def _parse_brave(payload: dict[str, Any]) -> list[Result]:
     web = payload.get("web") or {}
     rows = web.get("results") if isinstance(web, dict) else None
     return [
-        _row(item.get("title"), item.get("url"), item.get("description"))
-        for item in _dicts(rows)
+        _row(item.get("title"), item.get("url"), item.get("description")) for item in _dicts(rows)
     ]
 
 
